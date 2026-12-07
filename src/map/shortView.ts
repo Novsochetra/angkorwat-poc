@@ -1,4 +1,5 @@
-import { Mesh, Sphere, type Camera, type Fog, type InstancedMesh, type Object3D, type PerspectiveCamera, type WebGLRenderer } from 'three';
+import { Box3, Mesh, Sphere, type Camera, type Fog, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type WebGLRenderer } from 'three';
+import { devPick, devSwitch } from './devFlag';
 import { PHONE } from './graphics';
 import { fogNow } from './sky/fogLevel';
 import type { RoamMode } from './types';
@@ -58,7 +59,87 @@ const GROUND: ReadonlySet<RoamMode> = new Set<RoamMode>(['walk', 'boat']);
 
 /** While the view camera's picture is drawn with the view short: the camera's place and the reach (m). */
 const CUT = { on: false, x: 0, y: 0, z: 0, far: 0 };
+const SHOT_PAGE = typeof location !== 'undefined' && new URLSearchParams(location.search).get('shot') === '1';
 const _cutSphere = new Sphere();
+
+/**
+ * The box test (December 2026, for the phones): a mesh of blocks (an InstancedMesh of a voxel family: its geometry
+ * has `voxOpen`) that three's test keeps (its bounding sphere in the frustum) is also tested on the box round its
+ * blocks, {@link BOX_PAD} m bigger every way, in every picture (the view's and the shadow maps'). A sphere round a
+ * long or flat mesh (a stretch of road, a row of houses, a jungle site's two clearings) reaches far past its blocks;
+ * its box does not: the phone's portrait overview leaves out 13 draws more, a walk 12–16, the hang glider 20–25, and
+ * the picture is the same (helper A's test, pixel by pixel). The pad: the leaves sway in the shader by up to ≈ 0.8 m
+ * in a strong wind (veg/sway.ts), the blocks' bevels reach a hair past their box. The bamboo ladders on the sugar
+ * palms bend further with their trunks (hamlet/_psBend.ts, up to ≈ 2.5 m): those meshes keep the sphere's test only.
+ * The box is worked out from the instances (each block's box, turned) when the mesh's blocks change
+ * (`instanceMatrix.version`, `count`), else kept. `boxcut=0` in the URL (or the Dev panel, live) turns it off.
+ */
+export const BOX_CUT = { on: devPick('boxcut') !== '0', computed: 0, culled: 0 };
+const BOX_PAD = 1;
+interface Boxed {
+  version: number;
+  count: number;
+  /** Round its blocks, in the mesh's own space; empty: no block shown. */
+  box: Box3;
+}
+const boxed = new WeakMap<InstancedMesh, Boxed>();
+const _wbox = new Box3();
+
+/** A mesh the box test leaves to three's sphere: blocks its shader moves further than the pad (or several materials). */
+function boxless(mesh: InstancedMesh): boolean {
+  const m = mesh.material as Material | Material[];
+  return Array.isArray(m) || m.name.includes('ps-bend');
+}
+
+/** The box round a voxel mesh's blocks (its own space), from each instance's box (its geometry's box, turned): kept while its blocks stay. */
+function blockBox(mesh: InstancedMesh): Box3 {
+  const im = mesh.instanceMatrix;
+  let b = boxed.get(mesh);
+  if (b && b.version === im.version && b.count === mesh.count) return b.box;
+  if (!b) boxed.set(mesh, (b = { version: 0, count: 0, box: new Box3() }));
+  b.version = im.version;
+  b.count = mesh.count;
+  BOX_CUT.computed++;
+  const g = mesh.geometry;
+  if (!g.boundingBox) g.computeBoundingBox();
+  const gb = g.boundingBox!;
+  const gcx = (gb.min.x + gb.max.x) / 2;
+  const gcy = (gb.min.y + gb.max.y) / 2;
+  const gcz = (gb.min.z + gb.max.z) / 2;
+  const ghx = (gb.max.x - gb.min.x) / 2;
+  const ghy = (gb.max.y - gb.min.y) / 2;
+  const ghz = (gb.max.z - gb.min.z) / 2;
+  const e = im.array;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  let z1 = -Infinity;
+  for (let i = 0, n = mesh.count; i < n; i++) {
+    const o = i * 16;
+    const hx = Math.abs(e[o]) * ghx + Math.abs(e[o + 4]) * ghy + Math.abs(e[o + 8]) * ghz;
+    const hy = Math.abs(e[o + 1]) * ghx + Math.abs(e[o + 5]) * ghy + Math.abs(e[o + 9]) * ghz;
+    const hz = Math.abs(e[o + 2]) * ghx + Math.abs(e[o + 6]) * ghy + Math.abs(e[o + 10]) * ghz;
+    // (a block folded to nothing draws nothing: hidden blocks are kept as zero matrices)
+    if (hx + hy + hz === 0) continue;
+    const cx = e[o] * gcx + e[o + 4] * gcy + e[o + 8] * gcz + e[o + 12];
+    const cy = e[o + 1] * gcx + e[o + 5] * gcy + e[o + 9] * gcz + e[o + 13];
+    const cz = e[o + 2] * gcx + e[o + 6] * gcy + e[o + 10] * gcz + e[o + 14];
+    if (cx - hx < x0) x0 = cx - hx;
+    if (cy - hy < y0) y0 = cy - hy;
+    if (cz - hz < z0) z0 = cz - hz;
+    if (cx + hx > x1) x1 = cx + hx;
+    if (cy + hy > y1) y1 = cy + hy;
+    if (cz + hz > z1) z1 = cz + hz;
+  }
+  if (x0 > x1) b.box.makeEmpty();
+  else {
+    b.box.min.set(x0, y0, z0);
+    b.box.max.set(x1, y1, z1);
+  }
+  return b.box;
+}
 
 /**
  * With the view short, three's frustum test also leaves out what lies wholly
@@ -69,13 +150,25 @@ const _cutSphere = new Sphere();
  * where everything is in the haze already. The market walk drew ≈ 0.15 M
  * triangles out there (of ≈ 1.2 M), land chunks and tree tiles at the sides.
  * Only the view camera's picture (main.ts `camera`), never a shadow map's.
- * `shortcut=0` in the URL keeps three's own test (to compare).
+ * `shortcut=0` in the URL keeps three's own test (to compare). The same hook
+ * makes the box test of the voxel meshes ({@link BOX_CUT}).
  */
 export function installShortCut(renderer: WebGLRenderer, camera: Camera): void {
-  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('shortcut') === '0') return;
+  const cut = typeof location === 'undefined' || new URLSearchParams(location.search).get('shortcut') !== '0';
+  devSwitch({ label: 'Blocks: box test (after the sphere)', get: () => BOX_CUT.on, set: (v) => void (BOX_CUT.on = v) });
+  if (SHOT_PAGE) Object.assign(window, { __boxCut: BOX_CUT });
   const test = Mesh.prototype.intersectsFrustum;
   Mesh.prototype.intersectsFrustum = function (this: Mesh, frustum) {
     if (!test.call(this, frustum)) return false;
+    const im = this as unknown as InstancedMesh;
+    if (BOX_CUT.on && im.isInstancedMesh && this.geometry.attributes.voxOpen !== undefined && !boxless(im)) {
+      const box = blockBox(im);
+      // (no block shown: nothing to draw)
+      if (box.isEmpty() || !frustum.intersectsBox(_wbox.copy(box).applyMatrix4(this.matrixWorld).expandByScalar(BOX_PAD))) {
+        BOX_CUT.culled++;
+        return false;
+      }
+    }
     if (!CUT.on) return true;
     // (three's test has made the sphere if it was missing)
     const b = (this as unknown as InstancedMesh).isInstancedMesh ? (this as unknown as InstancedMesh).boundingSphere : this.geometry.boundingSphere;
@@ -86,6 +179,7 @@ export function installShortCut(renderer: WebGLRenderer, camera: Camera): void {
     const dz = c.z - CUT.z;
     return Math.sqrt(dx * dx + dy * dy + dz * dz) - _cutSphere.radius <= CUT.far;
   };
+  if (!cut) return;
   const render = renderer.render.bind(renderer);
   renderer.render = (scene, cam) => {
     if (cam === camera && SHORT_NOW.on) {
