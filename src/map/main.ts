@@ -254,6 +254,8 @@ const atmosphere: Atmosphere = await safe('atmosphere', async () => {
   return { name: 'atmosphere', object, key, update: (f: MapFrame) => void f.lightDir.copy(key.position).normalize() };
 });
 const parts: MapPart[] = [atmosphere];
+// (the freeze catcher's GPU test hides them in turn: hitch.ts)
+HITCH.testParts(() => parts);
 
 type Builder = (ctx: MapContext) => MapPart | Promise<MapPart>;
 /** The parts `cutCovered` leaves covered sides out of (below, after the build: cull.ts). */
@@ -1298,7 +1300,7 @@ if (shot) {
   const idleOff = params.get('idle') === '0';
   /** Frames a second now: the cap (graphics.ts `frameCap`: 60, or 30 with the battery saver and on a phone that cannot keep up), fewer while idle or unfocused. */
   const pace = (now: number): { fps: number; mode: LoopMode } => {
-    if (idleOff || feedback?.active || free?.active) return { fps: frameCap.fps, mode: 'full' };
+    if (idleOff || feedback?.active || free?.active || HITCH.busy) return { fps: frameCap.fps, mode: 'full' };
     if (!focused) return { fps: BLURRED_FPS, mode: 'blurred' };
     if (roam?.active || rig.flying || now - lastInput < IDLE_AFTER) return { fps: frameCap.fps, mode: 'full' };
     return { fps: frameCap.fps > 30 && !PHONE ? IDLE_FPS : IDLE_FPS_SLOW, mode: 'idle' };

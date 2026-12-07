@@ -10,7 +10,19 @@
  * Where to read it: a small box on the left of the screen (the last few freezes; a tap folds or opens it), the
  * console (`[hitch] …`, Safari's Web Inspector on a cable), and `window.__hitches` (the last 40 as objects).
  * Nothing is sent anywhere.
+ *
+ * The GPU test (the box's "▶ GPU test" button): on a phone the frame is bound by the GPU (Safari's Composite waits
+ * for it), so each map part is hidden in turn for a moment and the frames' median interval measured with it hidden
+ * and with everything shown around it; the parts are then listed by what hiding them saves (ms a frame). The loop
+ * runs at full pace while it tests (main.ts `pace`: `HITCH.busy`). Results also in the console and
+ * `window.__gpuTest`.
  */
+
+/** A map part as the GPU test hides it (main.ts `parts`). */
+export interface TestPart {
+  name: string;
+  object?: { visible: boolean } | null;
+}
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const raw = params.get('hitch');
@@ -58,7 +70,14 @@ class Catcher {
   private prevCounts = { programs: 0, geometries: 0, textures: 0 };
   readonly reports: HitchReport[] = [];
   private box: HTMLElement | null = null;
+  private text: HTMLElement | null = null;
   private folded = false;
+  /** The GPU test: running, the frames' intervals it collects, the parts it hides, its last result lines. */
+  busy = false;
+  private gaps: number[] | null = null;
+  private parts: () => readonly TestPart[] = () => [];
+  private test: string[] = [];
+  private status = '';
 
   constructor() {
     if (!ON || typeof window === 'undefined') return;
@@ -74,8 +93,10 @@ class Catcher {
     const t = performance.now();
     if (this.lastTick > 0) {
       const gap = now - this.lastTick;
-      if (gap > LIMIT) this.report(gap, now);
+      if (this.gaps) this.gaps.push(gap);
+      else if (gap > LIMIT && !this.busy) this.report(gap, now);
     }
+    if (!this.box) this.show();
     this.lastTick = now;
     this.cur.clear();
     this.curStart = t;
@@ -120,6 +141,64 @@ class Catcher {
     if (this.events.length > EVENTS) this.events.shift();
   }
 
+  /** The map's parts, for the GPU test (read when it starts). */
+  testParts(get: () => readonly TestPart[]): void {
+    this.parts = get;
+  }
+
+  /** The frames' median interval over `ms`, after `settle` ms to let a change take (ms). */
+  private async measure(ms: number, settle = 400): Promise<number> {
+    await new Promise((r) => setTimeout(r, settle));
+    this.gaps = [];
+    await new Promise((r) => setTimeout(r, ms));
+    const g = this.gaps.sort((a, b) => a - b);
+    this.gaps = null;
+    return g.length ? g[g.length >> 1] : NaN;
+  }
+
+  /** Hide each part in turn and list what that saves (see the file's comment). */
+  private async gpuTest(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    const list = this.parts().filter((p) => p.object && p.object.visible && p.name !== 'roam');
+    const rows: { name: string; saves: number; hidden: number }[] = [];
+    try {
+      this.status = 'GPU test: all shown…';
+      this.draw();
+      let base = await this.measure(1500, 800);
+      const first = base;
+      for (let k = 0; k < list.length; k++) {
+        const p = list[k];
+        this.status = `GPU test ${k + 1}/${list.length}: ${p.name} hidden… (all shown: ${base.toFixed(0)} ms)`;
+        this.draw();
+        p.object!.visible = false;
+        let hidden: number;
+        try {
+          hidden = await this.measure(1500);
+        } finally {
+          p.object!.visible = true;
+        }
+        const after = await this.measure(1000);
+        rows.push({ name: p.name, saves: (base + after) / 2 - hidden, hidden });
+        base = after;
+      }
+      rows.sort((a, b) => b.saves - a.saves);
+      this.test = [
+        `GPU test: a frame ${first.toFixed(0)} ms with all shown (${(1000 / first).toFixed(0)} fps)`,
+        ...rows.slice(0, 12).map((r) => `  ${r.name.padEnd(18)} saves ${r.saves.toFixed(1).padStart(5)} ms`),
+      ];
+      const all = rows.map((r) => `  ${r.name.padEnd(18)} saves ${r.saves.toFixed(1).padStart(5)} ms (hidden: a frame ${r.hidden.toFixed(1)})`);
+      (window as unknown as { __gpuTest: unknown }).__gpuTest = { first, rows };
+      console.warn(`[hitch] GPU test: a frame ${first.toFixed(1)} ms with all shown\n${all.join('\n')}`);
+    } finally {
+      this.busy = false;
+      this.gaps = null;
+      this.status = '';
+      this.folded = false;
+      this.draw();
+    }
+  }
+
   private report(gap: number, now: number): void {
     // (called as the next frame begins: the slow one is still `cur`)
     const from = this.curStart || now - gap;
@@ -152,26 +231,46 @@ class Catcher {
     if (!this.box) {
       const b = document.createElement('div');
       b.className = 'hitch-box';
-      b.setAttribute('style', 'position:fixed;left:8px;top:38%;z-index:60;max-width:min(46vw,420px);max-height:56vh;overflow:hidden;padding:6px 8px;border-radius:6px;background:rgba(10,12,20,0.82);color:#fff;font:11px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;pointer-events:auto;touch-action:pan-x pan-y;');
+      b.setAttribute('style', 'position:fixed;left:8px;top:38%;z-index:60;max-width:min(46vw,420px);max-height:56vh;overflow:auto;padding:6px 8px;border-radius:6px;background:rgba(10,12,20,0.82);color:#fff;font:11px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;pointer-events:auto;touch-action:pan-x pan-y;');
+      const go = document.createElement('button');
+      go.type = 'button';
+      go.textContent = '▶ GPU test';
+      go.setAttribute('style', 'display:block;margin:0 0 4px;padding:4px 10px;border:1px solid #ffd76a;border-radius:4px;background:#3a2e10;color:#ffd76a;font:600 12px ui-monospace,Menlo,monospace;touch-action:manipulation;');
+      go.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void this.gpuTest();
+      });
+      const text = document.createElement('div');
+      b.append(go, text);
       b.addEventListener('click', () => {
         this.folded = !this.folded;
         this.draw();
       });
       document.body.append(b);
       this.box = b;
+      this.text = text;
     }
     this.draw();
   }
 
   private draw(): void {
-    const b = this.box;
+    const b = this.text;
     if (!b) return;
     const last = this.reports.slice(-SHOW).reverse();
+    if (this.status) {
+      b.textContent = this.status;
+      return;
+    }
     if (this.folded) {
       b.textContent = `⚠ ${this.reports.length} freeze(s) · last ${last[0]?.gap ?? 0} ms (tap)`;
       return;
     }
-    b.textContent = last
+    const head = this.test.length ? this.test.join('\n') + '\n' : '';
+    if (!last.length) {
+      b.textContent = head || 'Freeze catcher on: no freeze yet.';
+      return;
+    }
+    b.textContent = head + last
       .map((r) => {
         const lines = [`⚠ ${r.gap} ms at ${r.at}s · JS ${r.js} · outside ${r.outside}`];
         if (r.sections.length) lines.push('  ' + r.sections.slice(0, 5).map(([k, ms]) => `${k} ${ms}`).join(' · '));
