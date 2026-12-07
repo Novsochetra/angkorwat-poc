@@ -176,11 +176,18 @@ checks, which file does what) is `docs/map-work/BRIEF.md`. Target look:
   then the sky's lights and shadows and the three costliest parts piece by piece, and lists what each saves a frame
   (`window.__gpuTest`). From it (an iPhone 14 Pro, December 2026: sun shadows and trees the costliest) a phone reads
   the sun's shadow once a pixel (`sky/phoneShadows.ts`, `shadowtaps=1|5`) and its leaves stand still (`veg/sway.ts`
-  `SW_STILL`, `sway=0|1`).
+  `SW_STILL`, `sway=0|1`). The shading pass (BRIEF.md "The shading pass", each a Dev panel row and an address value;
+  on a phone by default, a computer keeps today's shaders): the haze skips what reads as nothing (`sky/haze.ts`,
+  `hazelean=0|1`), plain boxes wear a lean program (`materials.ts` `voxelPlainMaterial`, `VOX_PLAIN`; graphics.ts
+  `wearPlain`, `plainvox=0|1`), the voxel programs work out the sun's shadow point per pixel (`sky/shadowView.ts`,
+  `shadowview=0|1`; the haze's point per pixel, `fogview=1`, is off everywhere: it cost with the shadow's), a phone on
+  low has 2 point lamp slots and the spot (`sky/lampSlots.ts`, `lampslots=`) and a 1024² shadow map
+  (`shadowmap=<px>`); every device's shadow maps hold only depth (graphics.ts `leanShadowMaps`, `shadowdepth=0|1`).
 - The Dev panel on the live site (`?dev=1` once: kept in this browser, localStorage `angkor-dev`; `?dev=0` off;
   `src/map/devFlag.ts`, `src/map/devPanel.ts`, loaded only when on): a "DEV" button on the left opens it. Now: each
   map part shown or hidden, "Only land + water", the sun's shadows, the freeze box. After a reload (kept): shadow
-  reads a pixel, the leaves' sway, the freeze catcher (`devPick(name)`: the address first, then the panel's choice).
+  reads a pixel, the leaves' sway, the freeze catcher, and the rows other modules add (`devChoice`: the shading
+  pass's) (`devPick(name)`: the address first, then the panel's choice).
   Dev on also turns the freeze catcher on.
 - The console line `[map] built in …` lists build times and blocks per part,
   and names any part that failed (the rest of the map still loads);

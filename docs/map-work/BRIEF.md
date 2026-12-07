@@ -2763,7 +2763,7 @@ terrace by the pool), `roam=walk&at=444,-96&yaw=0&sim=_:0.5&rcam=0,18,14`
   `addLamp({ kind, name, color, distance, own, anchor })` (sky/lampSlots.ts)
   and sets its intensity, colour and position as a light's (an `anchor`
   places it and turns it off while hidden). The map keeps 4 point lights and
-  1 spot (`SLOTS`) always in the scene, so the light count never changes and
+  1 spot (`SLOTS`; a phone on low 2 and 1, `PHONE_SLOTS`) always in the scene, so the light count never changes and
   nothing compiles after Start; each frame (main.ts `step`, after the parts)
   they take the explorer's own lamps first, then the lamps whose light covers
   most of the view, easing in and out over 0.45 s (the spot carries a point
@@ -3840,6 +3840,93 @@ portrait phone (294 × 521): 294 → 276, 1.46 → 1.30 M; 139 → 126,
 2.11 → 1.67 M, the east market 3.09 → 2.70 M, the overview 4.24 → 4.01 M; the
 same picture where the page held still, but for three faint pixels in the
 overview (something under 1.5 px).
+
+### The shading pass (December 2026)
+
+Helper C's Metal trace of the phone's frame (Chromium on ANGLE/Metal on an
+M1 Max, the portrait overview at the iPhone test's 294 × 521, low,
+`phone=1`) found the triangles, not the pixels, bind it: the scene's vertex
+and tiling work ≈ 57 % of the GPU frame, its fragments ≈ a third. On a tiling
+GPU (an iPhone, an M1) every float a vertex passes to its pixels is written
+out and read back per tile, so the pass trimmed what the voxel programs
+pass, and what the haze, the lamps and the shadows do that reads as nothing.
+Each is a row in the Dev panel (devFlag.ts `devChoice`) and an address
+value. **On a phone by default; a computer keeps today's shaders** (they
+were not measurably faster there, and some move a few pixels) unless the
+address or the panel asks:
+
+- **The haze skips what reads as nothing** (sky/haze.ts `HAZE_LEAN`,
+  `hazelean=0|1`): the fireworks' tint while there is none, the fog
+  thickness's `pow` at the game's own thickness (1), the front bank where
+  the eye cannot see it: branches on shared uniforms (every pixel the same
+  way). A pixel moves by a level at most. No gain measured (−0.5 %).
+- **The plain program** (materials.ts `voxelPlainMaterial`, `VOX_PLAIN`;
+  graphics.ts `wearPlain`, `plainvox=0|1`): the map's blocks drawn as plain
+  boxes that stand for nothing more (built so on low, or made so by the low
+  level) leave out the rim, joints and open sides (`voxEdge` is 0 on a plain
+  box's every pixel): `vVoxN` and `vVoxOpen`, 4 floats a vertex fewer (the
+  chiselled `relief` keeps `vVoxN`). Not for a pattern's or a `seamless`
+  family. Variants are made before the first frame only (they compile with
+  the rest at load); later a mesh wears one only if its material's exists.
+  The shading is the same to the bit; three orders the opaque draws by
+  material, so where two blocks' faces overlap in one plane a few pixels
+  show the other block (≈ 30 of 150 k in the phone overview; with the order
+  held, 13 pixels off by one level).
+- **The sun's shadow coordinate per pixel** (sky/shadowView.ts,
+  `shadowview=0|1`): the voxel programs work out `vDirectionalShadowCoord`
+  from the view position and the normal they pass anyway: 4 floats fewer.
+  On a flat face the same coordinate; on a rounded edge the normal's push
+  follows the pixel's normal (the ledge explorer's bevels: a few hundred
+  pixels by up to 65 levels in a 1280 × 800 overview, the same by eye).
+- **The haze's point from the view position** (haze.ts `HAZE_FROM_VIEW`,
+  `fogview=0|1`): **off everywhere** unless asked for. It helps alone (the
+  phone overview −7 %), but on top of the two above it gains nothing and
+  with the shadow's point it costs (below).
+- **Lamp slots on a phone** (sky/lampSlots.ts `PHONE_SLOTS`, `lampslots=`):
+  a phone on low has 2 point slots and the spot (each light a lit shader
+  carries costs even while dark). The night overview keeps the River Gate's
+  lamp, Angkor Wat's sanctuary door and the ledge explorer's lantern; Ta
+  Prohm's lamp (at the portrait view's right edge) and the boat's lantern's
+  light go (their glow stays).
+- **Shadow maps with depth only**, every device (graphics.ts
+  `leanShadowMaps`, `depthOnly`, `shadowdepth=0|1`: the picture the same,
+  0 pixels in a 640 × 400 medium overview with the other switches off), and
+  **1024² on a phone's low level** (`PHONE_SHADOW_MAP`, `lowShadowMap`,
+  `shadowmap=<px>`): a still redraw's parts each load and store the whole
+  map on a tiling GPU; no colour target now, and a quarter of the texels on
+  a phone. The phone's trees' and palms' shadows are softer and blockier
+  (≈ 16–19 % of a phone picture's pixels move, most by a few levels).
+
+Measured: Metal System Trace of Chromium's GPU process on this M1 Max (shared
+with other work), the page drawing exactly N frames while it records (the
+page's GPU busy time over N), the switches flipped in one page by their
+defines, each round in turn (scratch harness, not in the repo). The phone's
+portrait overview (low, `phone=1`, 1.45 M triangles, 294 draws), ms a frame:
+
+| | GPU busy a frame | against all off |
+|---|---|---|
+| all off (as before) | 1.97 | |
+| the plain program alone | 1.68 | −15 % |
+| plain + the shadow's point + lean: **the phone's default** | 1.47 | −26 % |
+| plain + the haze's point + lean | 1.68 | −15 % |
+| all four | 1.67 | −15 % |
+
+(One run of three rounds; in another, on top of the plain program alone:
+the shadow's point −4 %, the haze's point −5 %, the lean haze −1 %; the two
+points together give their gain back.) Without the plain program, each alone: the haze's point −7 %, the shadow's
+point −7 %, the lean haze −0.5 %. The phone default against e63fd17 (a page
+each, in turn, 4 rounds): 1.90 → 1.49 ms (−21 %, every round −21 … −23 %;
+the vertex work 1.77 → 1.39, the fragments 1.03 → 0.92), the same 294
+draws and 1.45 M triangles. A phone walk (844 × 390, 0.41 M triangles, 81
+draws: 1.1–1.4 ms of GPU here) moves within the noise (±10 %) either way.
+A computer's medium overview (1280 × 800, ≈ 10 ms of GPU here): all four
+−5 % (3 rounds −3.5 … −6.3 %), from the shadow's and the haze's points (the
+plain program there neutral); they stay off on a computer, which keeps
+today's look (`shadowview=1&fogview=1` turns them on). Lamp slots, the
+phone's night overview: 1.66 → 1.63 ms (the fragment work 1.00 → 0.88).
+Shadow redraws (the whole still map drawn each frame): the shadow pass's
+fragment work 0.48 ms with a colour byte, 0.38 depth only, 0.25 at 1024²
+(its vertex work ≈ 1.3 ms in all: the casters).
 
 ### Memory on a phone
 

@@ -1,6 +1,7 @@
 import { BufferAttribute, DepthFormat, DepthTexture, GreaterEqualCompare, Group, InstancedBufferAttribute, InstancedMesh, LessEqualCompare, LinearFilter, NearestFilter, PCFShadowMap, RedFormat, UnsignedByteType, UnsignedIntType, Vector3, VSMShadowMap, WebGLRenderTarget, type BufferGeometry, type Camera, type Light, type LightShadow, type Material, type Mesh, type Object3D, type PerspectiveCamera, type WebGLRenderer } from 'three';
-import { VOXEL_MATERIALS, voxelRimMaterial, type VoxelMaterialKey, type VoxelMaterialSpec } from '../voxel/materials';
+import { VOXEL_MATERIALS, voxelPlainMaterial, voxelRimMaterial, type VoxelMaterialKey, type VoxelMaterialSpec } from '../voxel/materials';
 import { openSidesIndex, unitVoxelGeometry } from '../voxel/VoxelMesh';
+import { devChoice, devPick } from './devFlag';
 import { sceneHeight } from './resolution';
 import { GRAPHICS_LEVELS, type GraphicsLevel, type MapQuality } from './types';
 
@@ -12,6 +13,7 @@ import { GRAPHICS_LEVELS, type GraphicsLevel, type MapQuality } from './types';
  *
  *           picture                 map blocks   MSAA   shadow map         glow, top blur
  *  low      half (ratio 1)          plain boxes  none   2048, still        off
+ *                                                       (1024 on a phone)
  *  medium   the screen's, half      chamfered    2 / 4  4096, still        on
  *           while slow (main.ts)
  *  high     the screen's, always    chamfered    2 / 4  4096, 3rd frame    on
@@ -121,6 +123,7 @@ export const samplesAt = (g: GraphicsSpec, ratio: number): number => g.samples[r
  */
 export function setGraphics(level: GraphicsLevel, scene: Object3D): void {
   Object.assign(graphicsNow, GRAPHICS[level], { level });
+  if (level === 'low') graphicsNow.shadowMap = lowShadowMap();
   const plain = graphicsNow.plainBlocks;
   far.length = 0;
   const byGeo = new Map<BufferGeometry, Far>();
@@ -129,16 +132,23 @@ export function setGraphics(level: GraphicsLevel, scene: Object3D): void {
   scene.traverse((o) => {
     const mesh = o as InstancedMesh;
     const shape = mesh.userData?.voxelShape as { segments: number; flat: boolean } | undefined;
-    if (!mesh.isInstancedMesh || !shape?.segments || !mesh.material || Array.isArray(mesh.material)) return;
-    // (its own material again, if it wore its rim variant)
+    if (!mesh.isInstancedMesh || !shape || !mesh.material || Array.isArray(mesh.material)) return;
+    // (its own material again, if it wore its rim variant, then its plain one)
     paintRim(mesh, false);
+    wearPlain(mesh, false);
     // (`voxel:<family>`, or with a variant after it: `voxel:mapLeaf:sway`)
     const key = (mesh.material.name.split(':')[1] ?? '') as VoxelMaterialKey;
     const spec = VOXEL_MATERIALS[key] as VoxelMaterialSpec | undefined;
+    // (built as plain boxes: the map's blocks wear their plain variant on every level)
+    if (!shape.segments) {
+      if (spec && key.startsWith('map')) wearPlain(mesh, true);
+      return;
+    }
     if (!spec) return;
     const box = unitVoxelGeometry(spec.bevel, 0);
     if (key.startsWith('map') && plain) {
       reshape(mesh, box);
+      wearPlain(mesh, true);
       return;
     }
     const near = plain && shape.segments > 1 ? unitVoxelGeometry(spec.bevel, 1, shape.flat) : null;
@@ -204,6 +214,58 @@ export function paintRim(mesh: Mesh, on: boolean): void {
     if (mesh.material === mesh.userData.voxRimWorn) mesh.material = own;
     delete mesh.userData.voxRimOwn;
     delete mesh.userData.voxRimWorn;
+  }
+}
+
+/**
+ * The map's blocks drawn as plain boxes that stand for nothing more (built so: the low level's build, palms; or
+ * made so on the low level) wear their material's plain variant (materials.ts `voxelPlainMaterial`: no rim, joints
+ * or open sides in the shader, 4 floats a vertex fewer; the same shading: three orders the opaque draws by material, so
+ * where two blocks' faces overlap in one plane a few pixels may show the other block), set here and in
+ * {@link setGraphics} only, where the shape is known; the land's plain twins (terrain/lod.ts) are made with the
+ * material their bevelled meshes wear, so they wear it too. Variants are made only before the first frame (they
+ * compile with the rest while the loading screen shows: main.ts `compileFor`); later (a part built when wanted, a
+ * level changed) a mesh wears one only if its material's was made then, so no program compiles in a frame.
+ * On a phone by default (a computer keeps today's draw order and look); `plainvox=0|1` (or the Dev panel) picks either.
+ */
+const PLAIN_PICK = devPick('plainvox');
+/** Plain variants are worn (read when worn: `PHONE` is set further down). */
+const plainOn = (): boolean => (PLAIN_PICK === null ? PHONE : PLAIN_PICK !== '0');
+/** Variants may still be made (no frame drawn yet: {@link plainFar} turns it off). */
+let plainNew = true;
+/** The materials whose plain variant was made (worn while new ones could be). */
+const plainMade = new WeakSet<Material>();
+const boxes = new WeakMap<object, boolean>();
+/** A plain unit box (24 corners at ±0.5: VoxelMesh.ts `unitVoxelGeometry` with no rounding), measured once a shape. */
+function plainBox(geo: BufferGeometry): boolean {
+  const p = geo.getAttribute('position') as BufferAttribute | undefined;
+  if (!p) return false;
+  let is = boxes.get(p);
+  if (is === undefined) {
+    is = p.count === 24;
+    for (let i = 0; is && i < p.count; i++) is = Math.abs(p.getX(i)) === 0.5 && Math.abs(p.getY(i)) === 0.5 && Math.abs(p.getZ(i)) === 0.5;
+    boxes.set(p, is);
+  }
+  return is;
+}
+
+/** A plain box mesh of the map's blocks wears its material's plain variant (`on`), or its own again. */
+function wearPlain(mesh: Mesh, on: boolean): void {
+  const own = mesh.userData.voxPlainOwn as Material | undefined;
+  if (on) {
+    if (!plainOn() || own || Array.isArray(mesh.material) || mesh.userData.voxRimOwn || !plainBox(mesh.geometry)) return;
+    const base = mesh.material;
+    if (!plainNew && !plainMade.has(base)) return;
+    const variant = voxelPlainMaterial(base);
+    if (variant === base) return;
+    plainMade.add(base);
+    mesh.userData.voxPlainOwn = base;
+    mesh.material = mesh.userData.voxPlainWorn = variant;
+  } else if (own) {
+    // (a material given to the mesh meanwhile by something else stays)
+    if (mesh.material === mesh.userData.voxPlainWorn) mesh.material = own;
+    delete mesh.userData.voxPlainOwn;
+    delete mesh.userData.voxPlainWorn;
   }
 }
 
@@ -392,6 +454,8 @@ const shown = (o: Object3D): boolean => {
  * blocks keep moving keeps its edges.
  */
 export function plainFar(camera: Camera): void {
+  // (a frame is drawn: plain variants are no longer made, only worn: wearPlain)
+  plainNew = false;
   for (const judge of farJudges) judge(camera);
   if (!far.length) return;
   _eye.setFromMatrixPosition(camera.matrixWorld);
@@ -468,10 +532,16 @@ export function stillCasters(renderer: WebGLRenderer): void {
  * A shadow map three would make (WebGLShadowMap, three r186) holds a
  * colour texture of RGBA bytes beside its depth texture, and PCF shadows
  * read only the depth: 64 MB of 4096² never read, per map (the key light's
- * and the next still map's, atmosphere.ts). Made here first, the same but
- * for one byte of colour a texel (the framebuffer needs a colour attachment
- * of its size): 16 MB. Only for maps three has not made yet (a new size is
- * made again: atmosphere.ts sets `map` to null).
+ * and the next still map's, atmosphere.ts). Made here first, with its depth
+ * texture only ({@link SHADOW_DEPTH_ONLY}: three makes a colour texture with
+ * every target, so it is taken off the framebuffer and let go once made;
+ * WebGL 2 draws into a framebuffer with only depth, the fragments' colours
+ * go nowhere): no colour cleared, loaded or stored by a still redraw's parts
+ * (each part draws over the last: a tiling GPU loads the whole map and
+ * stores it again), and none in memory. `shadowdepth=0` keeps a colour
+ * target of one byte a texel (the framebuffer as before: 16 MB at 4096²).
+ * Only for maps three has not made yet (a new size is made again:
+ * atmosphere.ts sets `map` to null).
  */
 function leanShadowMaps(renderer: WebGLRenderer, lights: Light[]): void {
   const type = renderer.shadowMap.type;
@@ -494,9 +564,48 @@ function leanShadowMaps(renderer: WebGLRenderer, lights: Light[]): void {
     }
     map.depthTexture = depth;
     shadow.map = map;
+    if (SHADOW_DEPTH_ONLY) depthOnly(renderer, map);
     // (three sets its projection when it makes the map itself)
     (shadow.camera as PerspectiveCamera).updateProjectionMatrix();
   }
+}
+
+/** `shadowdepth=0|1` (or the Dev panel): the shadow maps hold only their depth ({@link leanShadowMaps}), on by default. */
+const SHADOW_DEPTH_ONLY = devPick('shadowdepth') !== '0';
+devChoice({ name: 'shadowdepth', label: 'Shadow maps: depth only', values: [[null, 'Game (on)'], ['1', 'On'], ['0', 'Off: a colour byte']] });
+
+/**
+ * Take the colour texture off a shadow map three has just set up (its framebuffer keeps the depth texture: complete
+ * in WebGL 2) and let it go. three never draws into or reads that texture again: the shadow pass only clears and
+ * draws (no colour to clear now: the draw buffer is NONE), and the lights read `depthTexture`. If the framebuffer
+ * were not complete without it, the colour texture goes back on, as before.
+ */
+function depthOnly(renderer: WebGLRenderer, map: WebGLRenderTarget): void {
+  renderer.initRenderTarget(map);
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const fb = (renderer.properties.get(map) as { __webglFramebuffer?: WebGLFramebuffer }).__webglFramebuffer;
+  const colour = renderer.properties.get(map.texture) as { __webglTexture?: WebGLTexture };
+  if (!fb || Array.isArray(fb) || !colour.__webglTexture) return;
+  const was = renderer.getRenderTarget();
+  const face = renderer.getActiveCubeFace();
+  const level = renderer.getActiveMipmapLevel();
+  // (bound as three binds it, so its record of the framebuffer's draw buffers is made first: it never sets them again)
+  renderer.setRenderTarget(map);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+  gl.drawBuffers([gl.NONE]);
+  gl.readBuffer(gl.NONE);
+  const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  if (!ok) {
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, colour.__webglTexture, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+  }
+  renderer.setRenderTarget(was, face, level);
+  if (!ok) {
+    console.warn('[map] shadow map: a framebuffer with depth only is not complete here; its colour target kept');
+    return;
+  }
+  gl.deleteTexture(colour.__webglTexture);
 }
 
 const _dealC = new Vector3();
@@ -632,6 +741,21 @@ export function setBatterySaver(on: boolean): void {
 export function setFastFrames(on: boolean): void {
   fast = on;
   setCap(capNow());
+}
+
+/**
+ * The low level's shadow map on a phone (2048² elsewhere): its still redraw loads and stores a quarter of the
+ * texels (a tiling GPU's parts draw over the last), and holds 4 MB, not 16. The shadows are softer (a texel ≈ 1.2 m
+ * over the overview's land, ≈ 0.6 m over Short view's box round him), the picture small (one pixel per CSS pixel).
+ * `shadowmap=<px>` (512‥4096, or the Dev panel) holds the low level's size on any device.
+ */
+const PHONE_SHADOW_MAP = 1024;
+devChoice({ name: 'plainvox', label: 'Plain blocks: lean program', values: [[null, `Game (${PHONE ? 'on' : 'off'})`], ['1', 'On'], ['0', 'Off']] });
+devChoice({ name: 'shadowmap', label: 'Low: shadow map size', values: [[null, `Game (${PHONE ? PHONE_SHADOW_MAP : GRAPHICS.low.shadowMap})`], ['2048', '2048'], ['1024', '1024'], ['512', '512']] });
+/** The low level's shadow map size here ({@link PHONE_SHADOW_MAP}). */
+function lowShadowMap(): number {
+  const v = Number(devPick('shadowmap'));
+  return [512, 1024, 2048, 4096].includes(v) ? v : PHONE ? PHONE_SHADOW_MAP : GRAPHICS.low.shadowMap;
 }
 
 const RATE_KEY = 'angkor-map-phone-fps';

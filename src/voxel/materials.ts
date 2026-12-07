@@ -244,21 +244,78 @@ const rims = new WeakMap<Material, Material>();
  * (`version`).
  */
 export function voxelRimMaterial(base: Material): Material {
-  let rim = rims.get(base);
+  // (asked of a variant: its base's)
+  const own = variantBase.get(base) ?? base;
+  let rim = rims.get(own);
   if (!rim) {
-    rim = base.clone();
-    rim.name = `${base.name}:rim`;
-    rim.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) => base.onBeforeCompile.call(base, shader, renderer);
-    rim.customProgramCacheKey = () => `${base.customProgramCacheKey.call(base)}|rim`;
-    rims.set(base, rim);
+    rim = own.clone();
+    rim.name = `${own.name}:rim`;
+    rim.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) => own.onBeforeCompile.call(own, shader, renderer);
+    rim.customProgramCacheKey = () => `${own.customProgramCacheKey.call(own)}|rim`;
+    rims.set(own, rim);
+    variantBase.set(rim, own);
   }
-  if (rim.userData.voxRimOf !== base.version) {
-    rim.userData.voxRimOf = base.version;
-    rim.defines = { ...(base.defines ?? {}), VOX_RIM: '' };
+  if (rim.userData.voxRimOf !== own.version) {
+    rim.userData.voxRimOf = own.version;
+    rim.defines = { ...(own.defines ?? {}), VOX_RIM: '' };
     rim.needsUpdate = true;
   }
   return rim;
 }
+
+const plains = new WeakMap<Material, Material>();
+/** A variant's own material (the rim's and the plain's): a variant asked for a variant gives its base's. */
+const variantBase = new WeakMap<Material, Material>();
+
+/**
+ * The plain variant of a voxel material (a family's, or a copy of one), for a
+ * mesh drawn as plain boxes that stand for nothing more (the world map's low
+ * level, and plain boxes far off with no rim painted: map/graphics.ts
+ * `wearPlain`): `VOX_PLAIN` leaves out what a plain box's faces never show —
+ * the rim, the joints, the open sides — so each vertex passes 4 floats fewer
+ * (`vVoxN`, kept for the chiselled `relief`; `vVoxOpen`) and each pixel skips
+ * the rim's sums. On a plain box `voxEdge` is 0 on every pixel (its faces are
+ * flat: the normal's largest part is 1), so it shades the same to the bit
+ * (a renderer that orders draws by material may draw it in another order).
+ * Not for families whose plain boxes still draw more (a pattern's seams,
+ * `seamless` faces pushing their bevels): those get their own material back.
+ * Like {@link voxelRimMaterial}, a program of its own made once per material
+ * (made again when the material is: `version`); the game and the studio never
+ * ask for one.
+ */
+export function voxelPlainMaterial(base: Material): Material {
+  const own = variantBase.get(base) ?? base;
+  const spec = VOXEL_MATERIALS[(own.name.split(':')[1] ?? '') as VoxelMaterialKey] as VoxelMaterialSpec | undefined;
+  if (!spec || spec.pattern || spec.seamless) return own;
+  let plain = plains.get(own);
+  if (!plain) {
+    plain = own.clone();
+    plain.name = `${own.name}:plain`;
+    plain.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) => own.onBeforeCompile.call(own, shader, renderer);
+    plain.customProgramCacheKey = () => `${own.customProgramCacheKey.call(own)}|plain`;
+    plains.set(own, plain);
+    variantBase.set(plain, own);
+  }
+  if (plain.userData.voxPlainOf !== own.version) {
+    plain.userData.voxPlainOf = own.version;
+    plain.defines = { ...(own.defines ?? {}), VOX_PLAIN: '' };
+    plain.needsUpdate = true;
+  }
+  return plain;
+}
+
+/** The material a variant ({@link voxelRimMaterial}, {@link voxelPlainMaterial}) was made from; itself if it is none. */
+export function voxelVariantBase(m: Material): Material {
+  return variantBase.get(m) ?? m;
+}
+
+/**
+ * GLSL (both stages): `VOX_NO_N` where the plain variant leaves the block's normal out (it keeps it for `relief`,
+ * which tilts each texel off its face's axis).
+ */
+const PLAIN_PARS = /* glsl */ `#if defined( VOX_PLAIN ) && !defined( VOX_RELIEF )
+#define VOX_NO_N
+#endif`;
 
 /** Linear-space GLSL vec3 literal of an sRGB hex colour. */
 function glslColor(hex: number): string {
@@ -630,12 +687,15 @@ function injectVoxelShading(material: MeshStandardMaterial | MeshBasicMaterial, 
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>
-#ifndef VOX_RIM
+${PLAIN_PARS}
+#if !defined( VOX_RIM ) && !defined( VOX_NO_N )
 varying vec3 vVoxN;
 #endif
 varying vec3 vVoxP;
 varying vec3 vVoxSeed;
+#ifndef VOX_PLAIN
 flat varying float vVoxOpen;
+#endif
 uniform vec3 uEdgeTint;
 uniform float uEdgeStrength;
 uniform float uEdgeWidth;
@@ -672,9 +732,10 @@ ${RIM_PARS}
 #ifdef VOX_RIM
 // (a plain box: the axis of its face is the one whose half size is negative, its side the position's)
 vec3 voxN = vec3(lessThan(vVoxBox.xyz, vec3(0.0))) * sign(vVoxP);
-#else
+#elif !defined( VOX_NO_N )
 vec3 voxN = normalize(vVoxN);
 #endif
+#ifndef VOX_PLAIN
 // 0 on the flat faces, 1 on the outer half of the rounded bevel.
 float voxEdge = smoothstep(0.29 - 0.2 * uEdgeWidth, 0.29, 1.0 - max(max(abs(voxN.x), abs(voxN.y)), abs(voxN.z)));
 {
@@ -689,11 +750,12 @@ float voxEdge = smoothstep(0.29 - 0.2 * uEdgeWidth, 0.29, 1.0 - max(max(abs(voxN
   if (abs(voxN.z) > 0.12) w *= voxN.z > 0.0 ? max(float((m >> 4) & 1), 0.6 * float((j >> 4) & 1)) : max(float((m >> 5) & 1), 0.6 * float((j >> 5) & 1));
   voxEdge *= mix(0.1, 1.0, w);
 }
+float voxSeam = 0.0;
+float voxGroove = 0.0;
+#endif
 #ifdef VOX_RIM
 ${RIM_COVER}
 #endif
-float voxSeam = 0.0;
-float voxGroove = 0.0;
 #ifdef VOX_PAT
 {
   // Where two stones meet, the V of their bevels closes in a thin shadow line.
@@ -732,7 +794,9 @@ diffuseColor.rgb *= 1.0 + (voxGrain - 0.5) * uGrain;
 // (unlit: the painted strip's tint, as voxEdge's)
 voxEdge = max(voxEdge, dot(voxRimW, voxRimE) * uRimShape.y);
 #endif
+#ifndef VOX_PLAIN
 diffuseColor.rgb = mix(diffuseColor.rgb, uEdgeTint, voxEdge * uEdgeStrength);
+#endif
 #endif
 // (look panel: "show where")
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.05, 0.55), uHighlight);`,
@@ -765,6 +829,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.05, 0.55), uHighlight);`,
   normal = normalize(normal + (rTan * rTilt.x + rBit * rTilt.y) * rScale);
 }
 #endif
+#ifndef VOX_PLAIN
 {
   // Worn, warm rims catch the key light (orange hair / leather rims, gold krama threads).
   float voxFacing = 1.0;
@@ -774,6 +839,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.05, 0.55), uHighlight);`,
   diffuseColor.rgb = mix(diffuseColor.rgb, uEdgeTint, voxEdge * uEdgeStrength * mix(0.3, 1.0, voxFacing));
   diffuseColor.rgb *= (1.0 - 0.5 * voxSeam) * (1.0 - uGroove * voxGroove);
 }
+#endif
 #ifdef VOX_RIM
 ${RIM_LIGHT}
 #endif`,
@@ -805,14 +871,17 @@ export function injectVoxelVertex(shader: WebGLProgramParametersWithUniforms, sp
     .replace(
       '#include <common>',
       /* glsl */ `#include <common>
-#ifndef VOX_RIM
+${PLAIN_PARS}
+#if !defined( VOX_RIM ) && !defined( VOX_NO_N )
 varying vec3 vVoxN;
 #endif
 varying vec3 vVoxP;
 varying vec3 vVoxSeed;
 attribute float voxOpen;
 attribute float voxRadius;
+#ifndef VOX_PLAIN
 flat varying float vVoxOpen;
+#endif
 #ifdef VOX_PAT
 attribute vec4 voxSurf;
 flat varying vec4 vVoxSurf;
@@ -921,7 +990,7 @@ vec3 objectNormal = voxFlatNormal(vec3(normal), voxPushN, voxOpen) * voxNS;
     // for the strip to be painted (voxelRimMaterial). Any other shape, or a family whose flush sides merge: none
     // (w < 0).
     vVoxBox = vec4(voxS * 0.5 * (1.0 - 2.0 * step(0.5, abs(normal))), min(min(abs(position.x), abs(position.y)), abs(position.z)) > 0.499 && uSeamless < 0.5 ? voxR : -1.0);
-  #else
+  #elif !defined( VOX_NO_N )
     vVoxN = voxFlatNormal(normal, voxPush, voxOpen);
   #endif
   #ifdef VOX_PAT
@@ -930,7 +999,9 @@ vec3 objectNormal = voxFlatNormal(vec3(normal), voxPushN, voxOpen) * voxNS;
     vVoxSurf = voxSurf;
   #endif
 }
+#ifndef VOX_PLAIN
 vVoxOpen = voxOpen;
+#endif
 #ifdef USE_INSTANCING
   vVoxSeed = instanceMatrix[3].xyz;
 #else

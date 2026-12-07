@@ -9,6 +9,7 @@ import { CAM_REACH, ROAM_AREA } from './terrain/views';
 import { SHORT_NOW } from './shortView';
 import { skipDarkLights } from './sky/darkLights';
 import { phoneShadows } from './sky/phoneShadows';
+import { shadowFromView } from './sky/shadowView';
 import { HAZE, installHaze } from './sky/haze';
 import { buildLandMap } from './sky/mist';
 import { mistNoiseTexture } from './sky/noise';
@@ -55,6 +56,10 @@ import type { MapContext, MapFrame, MapPart } from './types';
  * - Small lights (sky/darkLights.ts): a point or spot light is shaded only
  *   where it reaches, so the lamps and lanterns that wait in the dark cost
  *   next to nothing.
+ * - The sun's shadow: read once a pixel on a phone (sky/phoneShadows.ts),
+ *   its coordinate worked out per pixel in the voxel programs, not passed
+ *   from each vertex (sky/shadowView.ts); the maps hold only depth, 1024²
+ *   on a phone's low level (graphics.ts `leanShadowMaps`, `lowShadowMap`).
  *
  * URL (checks): `shadows=live` a shot draws the shadow map when the live
  * page would (else every frame, so each picture is exact: scripts/perf.mjs
@@ -110,6 +115,7 @@ export function buildAtmosphere(ctx: MapContext): Atmosphere {
   const land = buildLandMap(ctx.field);
   skipDarkLights();
   phoneShadows();
+  shadowFromView();
   installHaze(mistNoiseTexture(), land.texture);
   HAZE.landBounds.set(land.bounds.x, land.bounds.y, land.bounds.z);
   HAZE.landBounds.w = land.bounds.w;
