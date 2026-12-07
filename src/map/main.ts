@@ -36,6 +36,7 @@ import type { AnchorOnScreen, MapUI } from './ui/ui';
 import { BuildWork } from './work/build';
 // (game pads: read from the start, so the loading screen's Start works with ✕)
 import { pad, padPrefs } from './pad/pad';
+import { HITCH } from './hitch';
 
 /**
  * World map screen — "Angkor Heritage: choose your next expedition".
@@ -477,6 +478,7 @@ const blocks = Object.fromEntries(parts.filter((p) => p.blocks).map((p) => [p.na
  * as roaming is set up: the late parts have nothing to stand on; the snowmen are never solid.)
  */
 function arrive(name: string, part: MapPart, ms: { build: number; compile: CompileTimes }): void {
+  HITCH.event(`late part "${name}" built in ${Math.round(ms.build)} ms${ms.compile.slow.length ? ` (slow shaders: ${ms.compile.slow.join(', ')})` : ''}`);
   timings[name] = Math.round(ms.build);
   parts.push(part);
   scene.add(part.object);
@@ -723,7 +725,13 @@ const broken = new Set<MapPart>();
 function runUpdate(p: MapPart | null | undefined, f: MapFrame): void {
   if (!p?.update || broken.has(p)) return;
   try {
-    p.update(f);
+    if (HITCH.on) {
+      HITCH.lap('(between parts)');
+      const s = performance.now();
+      p.update(f);
+      HITCH.add(`part ${p.name}`, performance.now() - s);
+      HITCH.restart();
+    } else p.update(f);
   } catch (e) {
     broken.add(p);
     console.error(`[map] part "${p.name}" failed to update (left still from now on):`, e);
@@ -818,15 +826,18 @@ function step(t: number, dt: number): void {
   free?.weather(frame.weather, dt);
   // (parts built only when wanted: the rain, snow, the festival, lazy.ts; a shot builds what its URL asks with the map)
   if (!shot) late.watch(frame);
+  HITCH.lap('clock, weather, late parts');
   // (the free camera moves first: it sets `freeCam`)
   free?.step();
   const cam = freeCam ?? videoCam ?? fixedCam;
   if (cam && !roam?.active) placeCamera(cam);
   else if (!roam?.active) rig.update(dt, t);
+  HITCH.lap('camera');
   // Roaming moves the explorer and the follow camera first: the other parts read the camera.
   runUpdate(roam, frame);
   // (the live rooms: my state to the server, the other players eased; a no-op unless joined: src/net/client.ts)
   NET.update(dt, readMe(roam));
+  HITCH.lap('net');
   // (the free camera, and the shots that draw what it saved, win over the follow camera too: the explorer stays where he
   // is, and the parts see the overview's rules with it: the rain, the shadows and the detail as a shot from `cam=` has
   // them. Not on the live page, where `?cam=` never held the camera while roaming)
@@ -838,6 +849,7 @@ function step(t: number, dt: number): void {
   free?.placed();
   camera.updateMatrixWorld();
   for (const p of parts) if (p !== roam) runUpdate(p, frame);
+  HITCH.lap('(between parts)');
   // (the Short view setting: on the ground while roaming, the haze closes in and nothing past it is drawn: shortView.ts)
   shortView.apply(settings.shortView, frame.roam, dt, scene.fog as Fog, camera, fogAmountParam ?? settings.fogAmount);
   // (the lamps that matter most for this view into the few lights the shaders have: sky/lampSlots.ts)
@@ -846,13 +858,16 @@ function step(t: number, dt: number): void {
   // (the low level: props, boats and houses far off drawn as plain boxes, graphics.ts)
   plainFar(camera);
   projectAnchors();
+  HITCH.lap('lights, far shapes');
   ui.update(anchors, dt);
   ui.setNight(night);
   nyeUi.update(frame);
+  HITCH.lap('interface');
   audio.update(frame, selected);
   // (animal calls: heard where they are)
   for (const c of frame.calls) audio.call(c);
   frame.calls.length = 0;
+  HITCH.lap('sound');
 }
 
 /**
@@ -1098,6 +1113,7 @@ const MAX_RATIO = Math.min(devicePixelRatio, shot ? 1 : 2);
 const res = { ratio: renderer.getPixelRatio(), ceiling: MAX_RATIO, time: 0, frames: 0, since: 0, ceilingAge: 0, slow: 0, wait: 30 };
 /** The scene's pixel ratio `scene`, the canvas's and its stretch as the Resolution setting wants them; `force`: set again even if the same (a resize). */
 function setRatio(scene: number, force = false): void {
+  if (HITCH.on && (scene !== res.ratio || force)) HITCH.event(`resolution ${res.ratio.toFixed(2)} → ${scene.toFixed(2)}`);
   const pick = settings.resolution;
   let canvasRatio = scene;
   let pixelated = false;
@@ -1168,6 +1184,7 @@ drawing = true;
 function useLevel(level: GraphicsLevel): void {
   autoWatch.reset();
   if (level === graphicsNow.level) return;
+  HITCH.event(`graphics level ${graphicsNow.level} → ${level}`);
   setGraphics(level, scene);
   // (the fog's step follows the level)
   setFog(fogChoice, level);
@@ -1341,6 +1358,7 @@ if (shot) {
     // (slow paces step further a frame; roaming's physics keep short steps)
     const dt = Math.min(roam?.active ? 0.05 : 0.1, raw);
     last = now;
+    HITCH.begin(now);
     // (the free camera can stand the scene's time still: the clock loses the seconds it stood, and goes on from there)
     const still = free?.frozen === true;
     if (still) stoodStill += raw;
@@ -1373,13 +1391,18 @@ if (shot) {
       }
     }
     wasFull = full;
+    HITCH.lap('watches');
     if (drawn) {
       for (const p of parts) p.beforeRender?.();
+      HITCH.lap('before draw');
       post.render(frame);
+      HITCH.lap('draw (WebGL)');
     }
     for (const p of parts) p.afterRender?.();
     stats?.end(now, drawn);
     feedback?.update();
+    HITCH.lap('after draw, panel');
+    HITCH.end(renderer.info);
     if (first) {
       first = false;
       mapReady();

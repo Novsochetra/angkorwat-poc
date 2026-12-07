@@ -13,6 +13,7 @@ import { SPEECH_KEYS, warmSpeech } from './speech';
 import { loadTypewriter, prefetchTypewriter, typewriterState, type TypewriterState } from './typewriter';
 import { loadChants, prefetchChants } from './chants';
 import type { Ears } from './water';
+import { HITCH } from '../hitch';
 
 /**
  * Sound of the map: ambience (wind, birds by day, insects and frogs by
@@ -354,6 +355,7 @@ export function createMapAudio(): MapAudio {
       loadMonks(ctx);
     }
     ctx.addEventListener('statechange', onRunning);
+    ctx.addEventListener('statechange', () => HITCH.event(`sound: ${ctx?.state}`));
   }
 
   /** The monks' chanting recordings (chants.ts: the chants play them once loaded); tried again a few times if it failed (`RETRY`). */

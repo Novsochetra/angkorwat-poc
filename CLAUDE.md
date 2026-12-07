@@ -168,6 +168,11 @@ checks, which file does what) is `docs/map-work/BRIEF.md`. Target look:
   triangles, memory (the game's own share: the JS heap, what the GPU keeps, estimated every 10 s by `gpuMemory`,
   and the made sound buffers; the tab's whole number is more and a page cannot read it), the sound's rate; a drag
   moves it (kept), a tap folds it.
+- The freeze catcher (`?hitch=1`, any page, the live site too; `hitch=<ms>` the limit, 150): a frame gap over the
+  limit is reported with the slow frame's sections (each part's update, net, interface, sound, the draw), the rest as
+  "outside" (browser, GC, GPU), new shader programs and what happened just before (voice, sound state, late parts,
+  resolution or level, players coming): a box on the left, `[hitch]` in the console, `window.__hitches`
+  (`src/map/hitch.ts`).
 - The console line `[map] built in …` lists build times and blocks per part,
   and names any part that failed (the rest of the map still loads);
   `[map] shaders compiled in N ms` follows. `window.__frame` is the live

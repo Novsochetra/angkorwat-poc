@@ -1,4 +1,5 @@
 import { setServerOffset, setTestMidnight } from '../map/nye/clock';
+import { HITCH } from '../map/hitch';
 import { blockPeer, hideSid, isBlocked, newConnection } from './_blocked';
 import { ServerClock } from './_clock';
 import { deviceId, deviceLook } from './_device';
@@ -371,7 +372,10 @@ class Client implements NetClient {
     let changed = false;
     for (const sid of m.g ?? []) {
       this.intro.delete(sid);
-      if (this.peers.delete(sid)) changed = true;
+      if (this.peers.delete(sid)) {
+        HITCH.event(`player ${sid} went`);
+        changed = true;
+      }
     }
     const n = m.n ?? [];
     for (let i = 0; i + PEER_N <= n.length; i += PEER_N) {
@@ -409,6 +413,7 @@ class Client implements NetClient {
         s.emote = 0;
         s.emoteAt = 0;
         this.peers.set(sid, newPeer(s, at, this.pageTime(0, now)));
+        HITCH.event(`player ${sid} came (${this.peers.size} near)`);
         changed = true;
       } else pushSnapshot(p, s, at, now);
     }
