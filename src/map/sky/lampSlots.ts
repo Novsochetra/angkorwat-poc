@@ -141,7 +141,8 @@ const SLOTS = { point: 4, spot: 1 };
  * A phone on the low level (its level unless the player picks another; the slots are made once, as the page opens):
  * 2 point slots and the spot, three lights in each lit shader, not five (December 2026, the phone's frame). Roaming,
  * his own light and two more; the night overview keeps the three lamps that matter most there (the ledge explorer's
- * lantern and the two temple lamps nearest the camera), the others glow with no light of their own.
+ * lantern, the River Gate's lamp and Angkor Wat's sanctuary door: in the portrait overview Ta Prohm's lamp and the
+ * boat's lantern lose their light), the others glow with no light of their own.
  */
 const PHONE_SLOTS = { point: 2, spot: 1 };
 /**

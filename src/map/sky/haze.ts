@@ -63,7 +63,7 @@ const HAZE_LEAN = ((v) => (v === null ? PHONE : v !== '0'))(devPick('hazelean'))
  * `HAZE_VARYING`). Off by default: measured (December 2026, the Metal trace, exact frame counts) it helps alone (the
  * phone's overview −7 % of its GPU time with no other change), but with the plain programs (materials.ts `VOX_PLAIN`)
  * and the shadow's point per pixel (shadowView.ts) it gains nothing, and with the shadow's point it costs: the phone's
- * overview 1.47 ms a frame without it, 1.67 with it; a computer's medium overview 9.35 against 9.54.
+ * overview 1.47 ms a frame without it, 1.67 with it (a computer's medium overview: within the noise).
  */
 const HAZE_FROM_VIEW = devPick('fogview') === '1';
 devChoice({ name: 'hazelean', label: 'Haze: skip what reads as nothing', values: [[null, `Game (${PHONE ? 'on' : 'off'})`], ['1', 'On'], ['0', 'Off']] });
