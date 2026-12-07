@@ -1,4 +1,4 @@
-import { BufferGeometry, DataTexture, FloatType, FrontSide, Group, InstancedBufferAttribute, InstancedMesh, NearestFilter, Object3D, RGBAFormat, ShaderChunk, type BufferAttribute, type Material, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
+import { BufferGeometry, DataTexture, FloatType, FrontSide, Group, InstancedBufferAttribute, InstancedMesh, NearestFilter, Object3D, RGBAFormat, ShaderChunk, Sphere, type BufferAttribute, type Material, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
 import { getVoxelMaterial, VOXEL_MATERIALS, type VoxelMaterialKey, type VoxelMaterialSpec } from '../voxel/materials';
 import { unitVoxelGeometry } from '../voxel/VoxelMesh';
 
@@ -50,6 +50,7 @@ JOINTS.minFilter = JOINTS.magFilter = NearestFilter;
 JOINTS.generateMipmaps = false;
 JOINTS.needsUpdate = true;
 const jointsUniform = { value: JOINTS };
+const _sphere = new Sphere();
 
 export const HERO_BATCH = typeof location === 'undefined' || new URLSearchParams(location.search).get('herobatch') !== '0';
 
@@ -147,6 +148,8 @@ export class HeroBatch {
   private readonly now: unknown[] = [];
   /** Batches made (for checks). */
   made = 0;
+  /** Round all his batched meshes this frame (world). */
+  private readonly bounds = new Sphere();
 
   constructor(private readonly root: Object3D) {
     this.object.name = 'foreground:heroBatch';
@@ -189,6 +192,14 @@ export class HeroBatch {
     if (!same) this.rebuild();
     for (let i = 0; i < this.sources.length; i++) rows.set(this.sources[i].matrixWorld.elements, i * 16);
     JOINTS.needsUpdate = true;
+    // (the batch's bounds: round his meshes as they stand now, so three leaves it out when none of him is in view, as
+    // it left out his meshes — the overview's camera turned to a place, the free camera, the explorer behind it)
+    const all = this.bounds.makeEmpty();
+    for (const m of this.sources) {
+      if (!m.boundingSphere) m.computeBoundingSphere();
+      all.union(_sphere.copy(m.boundingSphere!).applyMatrix4(m.matrixWorld));
+    }
+    for (const b of this.batches.values()) b.boundingSphere!.copy(all);
     // (off the picture's layer only: on his ledge he is still, and a still shadow map drawn in this picture — or a part
     // of one, the parts dealt onto their layers right then: graphics.ts `dealStillParts` — has his own blocks in it)
     for (const m of this.sources) {
@@ -239,7 +250,8 @@ export class HeroBatch {
         mesh = new InstancedMesh(geo, jointMaterial(first.material as Material), total);
         mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(total * 3), 3);
         mesh.name = `heroBatch:${(first.material as Material).name.slice(6)}`;
-        mesh.frustumCulled = false;
+        // (culled on the sphere round his meshes, set each frame: `beforeRender`)
+        mesh.boundingSphere = new Sphere();
         mesh.castShadow = false;
         mesh.receiveShadow = first.receiveShadow;
         this.batches.set(key, mesh);
