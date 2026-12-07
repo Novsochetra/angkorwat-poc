@@ -27,7 +27,7 @@ import {
 import { skipBackFacets } from '../voxel/backFacets';
 import { injectVoxelVertex, VOXEL_MATERIALS, voxelPatternOf, type VoxelMaterialKey } from '../voxel/materials';
 import { devChoice, devPick, devSwitch } from './devFlag';
-import { graphicsNow, PHONE, samplesAt } from './graphics';
+import { PHONE } from './graphics';
 import { OVERVIEW } from './layout';
 import { freezeMatrices } from './matrices';
 import { view } from './resolution';
@@ -36,9 +36,8 @@ import type { MapFrame, MapPart } from './types';
 /**
  * The overview draws only the blocks its camera can see (December 2026: an
  * iPhone's frame is bound by triangles, about ten a pixel in the expedition
- * picker, and most of the land's, trees', road's and temples' blocks drawn
- * there reach no pixel: they are out of the frame inside meshes 100–300 m
- * across, or behind the hills and the temples).
+ * picker, and a third of the land's, trees', road's and temples' blocks it
+ * drew in portrait were out of the frame, inside meshes 100–300 m across).
  *
  * Once the map is built (its first frame, under the loading screen), and
  * again whenever the view changes shape, while the camera rests on the
@@ -47,24 +46,25 @@ import type { MapFrame, MapPart } from './types';
  *   {@link OverviewSeen.candidate}) is a box (grown by the leaves' sway where
  *   they sway), left out if it is past one of the frame's sides from every
  *   point the camera's lean and sway can bring it to ({@link ENVELOPE}: the
- *   eye moves 0.6 m at most, the view turns about 0.7°).
- * - **Hidden** (only where the scene is drawn without multisampling: the low
- *   level, a phone's; `ovseen=hidden` everywhere): the land's blocks ({@link
- *   hidesIn}: not the trees', the road's or the temples', whose gaps far
- *   thinner than a pixel let what is behind show through now and then) are
- *   drawn from the overview camera into a picture of their depth (m),
- *   shaped as their shader shapes them (voxel/materials.ts
- *   `injectVoxelVertex`; their covered sides left out as the cut materials
- *   leave them out, veg/sway.ts and cull.ts; a chunk's bevelled blocks where
- *   it draws its plain twin: what is smaller hides less), as dense as the
- *   scene's pixels, a little wider than the view. Read back once. A block in
- *   the frame is kept if any pixel of its rectangle there, grown by how far a
- *   nearer block can slide over it while the eye moves (the nearer, the more)
- *   and a pixel more, is deeper than its nearest point less its own depth
- *   (a block just behind what is seen can show through a seam). With
- *   multisampling a sample now and then falls through a pinhole where far
- *   blocks' corners meet and shows what is behind: there only the frame
- *   decides.
+ *   eye moves 0.6 m at most, the view turns about 0.7°). Exact: the picture
+ *   is the same, pixel for pixel.
+ * - **Hidden behind the land** (`ovseen=hidden`, or the Dev panel's choice;
+ *   not the game's own): the land's blocks ({@link hidesIn}) are drawn from
+ *   the overview camera into a picture of their depth (m), shaped as their
+ *   shader shapes them (voxel/materials.ts `injectVoxelVertex`; their covered
+ *   sides left out as the cut materials leave them out, veg/sway.ts and
+ *   cull.ts; a chunk's bevelled blocks where it draws its plain twin: what is
+ *   smaller hides less), as dense as the scene's pixels, a little wider than
+ *   the view, and read back. A block is kept if any pixel of its rectangle
+ *   there, grown by how far a nearer block can slide over it while the eye
+ *   moves and {@link PAD_PX}, is deeper than its nearest point less its own
+ *   depth. Not exact, and so not the game's own: the land has pinholes, a
+ *   fraction of a pixel, where its blocks' corners meet, and as the camera
+ *   sways a pixel now and then falls through one and shows what is behind
+ *   (the hills behind, now left out: the haze shows instead, a pixel for a
+ *   frame; a few times in a hundred poses in portrait, one in fifteen on a
+ *   phone held sideways). The trees, the road and the temples hide nothing
+ *   (their gaps let far more through).
  * - **A copy of the kept blocks**: each mesh with blocks left out gets a copy
  *   with only those (their instances' data copied; the mesh's shape,
  *   material, round and choice of back facets followed each frame:
@@ -76,23 +76,23 @@ import type { MapFrame, MapPart } from './types';
  *   not drawn at all; one with nearly all kept ({@link KEEP_ALL}) draws
  *   itself.
  * - **Anything changes**: a copied mesh whose blocks or place change draws
- *   itself from then on; one that hides others changing (or hidden, or
- *   shown), or the view's shape, the copies all go and the work is done
- *   again once things have settled (a mesh that changed is left out of it).
- *   After the first time the work is spread over frames ({@link SLICE_MS} a
- *   frame). Leaving the overview (a place's card, roaming, the story, the free
- *   camera) every mesh draws whole at once; back on it, the copies at once.
+ *   itself from then on; the land changing (or hidden, or shown), or the
+ *   view's shape, the copies all go and the work is done again once things
+ *   have settled (a mesh that changed is left out of it). After the first
+ *   time the work is spread over frames ({@link SLICE_MS} a frame). Leaving
+ *   the overview (a place's card, roaming, the story, the free camera) every
+ *   mesh draws whole at once; back on it, the copies at once.
  *
  * Which picture gets the copies: three asks each mesh `intersectsFrustum` as
  * it lists what to draw; only the view camera's frustum, as it is this frame
  * while it rests, is answered with the copies ({@link OverviewSeen.view}: its
  * six planes compared).
  *
- * `ovseen=0|frustum|hidden` in the address (or the Dev panel's choice after a
- * reload: off, the frame only, hidden blocks too everywhere; none: the game's
- * own); the Dev panel's "Now" switch turns it off and on live; `ovss=2` draws
- * the depth picture twice as dense; `ovseendbg=1` logs the work;
- * `window.__ovSeen` (`stats`, `enabled`).
+ * `ovseen=0|hidden` in the address (or the Dev panel's choice, after a
+ * reload): off, or hidden blocks too; the Dev panel's "Now" switch turns it
+ * off and on live; `ovpad=`, `ovss=2` (the depth picture twice as dense) for
+ * the hidden blocks; `ovseendbg=1` logs the work; `window.__ovSeen` (`stats`,
+ * `enabled`).
  */
 
 /** The parts whose still voxel meshes are tested ({@link OverviewSeen.candidate} picks the meshes). */
@@ -124,8 +124,8 @@ const SWAY_STILL = (() => {
   return want === '0' || (want !== '1' && PHONE);
 })();
 
-/** Pixels more round every block's rectangle (the rasterizer's rounding). */
-const PAD_PX = 1;
+/** Pixels more round every block's rectangle (`ovpad=`): where three ridges' edges meet, 1 px left a one-pixel glimpse of what is behind in a pose in two (844 × 390), 2 px in one in fifteen. */
+const PAD_PX = Number(devPick('ovpad') ?? 2);
 /** A block is hidden only if what is in front of it is nearer than its nearest point by this share of its own depth more. */
 const BEHIND = 1;
 /** A block whose nearest point is this near the camera (m) is kept. */
@@ -142,14 +142,14 @@ const SETTLE = 0.4;
 const SLICE_MS = 4;
 
 const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
-/** `ovseen=0|frustum|hidden` (or the Dev panel's kept choice): off, the frame only, hidden blocks too everywhere; else the game's own. */
+/** `ovseen=0|hidden` (or the Dev panel's kept choice): off, or hidden blocks too; else the game's own, the frame only. */
 const MODE = devPick('ovseen');
 /** The depth picture's pixels per scene pixel across (`ovss=2`: twice as dense, to compare). */
 const SUPER = Math.min(3, Math.max(1, Number(devPick('ovss')) || 1));
 const DEBUG = params.has('ovseendbg');
 
-/** Hidden blocks are found (not only the frame's): the game's own where the scene is drawn without multisampling. */
-const findHidden = (): boolean => (MODE === 'hidden' ? true : MODE === 'frustum' ? false : samplesAt(graphicsNow, view.scene) === 0);
+/** Hidden blocks are found too (not the game's own: see the file's comment). */
+const findHidden = (): boolean => MODE === 'hidden';
 
 /** The families that are seen through or glow: never tested (cull.ts `NO_COVER`). */
 const SKIP_FAMILIES = new Set(['glow', 'water', 'wax']);
@@ -360,9 +360,8 @@ export function installOverviewSeen(env: OverviewSeenEnv): OverviewSeen | null {
     name: 'ovseen',
     label: 'Overview: only the blocks it sees',
     values: [
-      [null, 'Out of the frame; hidden too without MSAA'],
-      ['frustum', 'Out of the frame only'],
-      ['hidden', 'Hidden too, always'],
+      [null, 'Out of the frame'],
+      ['hidden', 'Hidden behind the land too (a pixel now and then)'],
       ['0', 'Off'],
     ],
   });
@@ -592,7 +591,7 @@ export class OverviewSeen {
       t = now;
     };
     const { renderer, camera } = this.env;
-    // The tested parts' meshes drawn at rest; and what hides others: their solid ones, and a chunk's bevelled blocks
+    // The tested parts' meshes drawn at rest; and what hides others: the land's, and a chunk's bevelled blocks
     // where it draws its plain twin (twins share their fine blocks' instances; terrain/lod.ts).
     const hidden = findHidden();
     const meshes: InstancedMesh[] = [];
