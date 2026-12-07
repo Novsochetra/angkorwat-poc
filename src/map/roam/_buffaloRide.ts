@@ -1049,7 +1049,7 @@ const RIDE_KEYS: readonly AddonKey[] = [
   ['A D', 'rTurn', 'lstick'],
   ['Shift', 'bufKeyFast', 'r2'],
   ['E', 'bufKeyOff', 'west'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
 ];
 
 registerAddon({

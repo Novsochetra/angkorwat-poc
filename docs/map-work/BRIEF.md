@@ -163,7 +163,8 @@ The player can leave the picker: **Jump in** (button by the explorer, or
 **2** Hang glider (the last pick is kept for the visit). The explorer leaps
 off his ledge and the parachute, or the hang glider, opens over him at the
 end of the fall (`roam.start(kind)`); then he can walk the map, paddle a boat on the rivers, fly a hang glider from a
-cliff-top ramp and enter a temple at its beacon (**E**). **Esc** or "Back to map" returns to the overview. Code in
+cliff-top ramp and enter a temple at its beacon (**E**). **Q** / **R** turn the camera round him, **[** / **]** tilt it
+up / down (`input.ts` `orbitTurn`, `tiltTurn`: eased, held). **Esc** or "Back to map" returns to the overview. Code in
 `src/map/roam/`:
 
 - `types.ts`: the modes (`leap`, `glide`, `walk`, `boat`, `hang`, `balloon`), `RoamBody`,

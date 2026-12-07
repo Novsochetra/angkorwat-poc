@@ -671,7 +671,7 @@ function startWait(ctx: RoamCtx): void {
 
 // ── The key help (bottom left) and the touch Jump button while it holds him ──
 
-const LOOK: AddonKey = ['Q R', 'rLook', 'rstick'];
+const LOOK: AddonKey = ['Q R [ ]', 'rLook', 'rstick'];
 const KEYS = {
   climb: [['W S', 'palmKeyClimb', 'lstick'], ['Shift', 'palmKeyQuick', 'r2'], LOOK],
   low: [['W S', 'palmKeyClimb', 'lstick'], ['Shift', 'palmKeyQuick', 'r2'], ['Space', 'palmJump', 'south'], LOOK],

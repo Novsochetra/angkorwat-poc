@@ -239,7 +239,7 @@ const KEYS: readonly AddonKey[] = [
   ['Space', 'bikeHop', 'south'],
   ['F', 'bikeBell', 'down'],
   ['E', 'bikeOff', 'west'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
 ];
 
 /** Whose a bicycle is: hired out at Angkor Wat, a neighbour's, his own. */

@@ -458,7 +458,7 @@ function finish(ctx: RoamCtx | null): void {
 
 const KEYS: readonly AddonKey[] = [
   ['W A S D', 'buildKeyStop', 'lstick'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
 ];
 
 /** The prompt's words while he works, kept by language and percent (no string made a frame). */

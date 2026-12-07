@@ -187,7 +187,7 @@ checks, which file does what) is `docs/map-work/BRIEF.md`. Target look:
   `[map] shaders compiled in N ms` follows. `window.__frame` is the live
   frame. Parts spread over the map cull per place (`src/map/cull.ts`).
 - Roaming (Jump in: pick parachute or hang glider, then walk, boat, hang
-  glider from cliff-top ramps; Q / R or a drag orbits the camera):
+  glider from cliff-top ramps; Q / R or a drag orbits the camera, [ / ] tilt it up / down):
   `src/map/roam/`. Easy flying (glider and balloon hold their height, S climbs,
   W dives) is a setting (`roam/prefs.ts`); the Cambodian flag helper is `roam/_flag.ts`.
   A hot air balloon lies deflated on its field below Angkor Wat

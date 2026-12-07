@@ -44,7 +44,7 @@ const BUILD_NEAR = 220;
 /** The key help (bottom left) while he is clipped in: faster (Shift, Space; on touch the jump button "Faster"), look, photos. */
 const KEYS: readonly AddonKey[] = [
   ['Shift Space', 'zipFaster', 'r2 south'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
   ['4 5', 'rPhoto', 'left right'],
 ];
 

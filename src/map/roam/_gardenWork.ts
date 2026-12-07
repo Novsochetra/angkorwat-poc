@@ -620,7 +620,7 @@ function finish(ctx: RoamCtx | null): void {
 
 const KEYS: readonly AddonKey[] = [
   ['W A S D', 'gardenKeyStop', 'lstick'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
 ];
 
 export const GardenWork = {

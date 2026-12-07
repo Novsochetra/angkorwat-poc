@@ -104,7 +104,7 @@ const SEAT_ROOM = 0.42;
 /** The key help while he kneels. */
 const KEYS: readonly AddonKey[] = [
   ['E', 'listenGetUp', 'west'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
 ];
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);

@@ -7,6 +7,8 @@ import type { RoamInput } from './types';
 /** Q / R turn the camera round him at this speed (radians/s, as on the game page), easing in and out at this rate (1/s). */
 const ORBIT_SPEED = 1.8;
 const ORBIT_EASE = 10;
+/** [ / ] tilt the camera up / down at this speed (radians/s), easing in and out as Q / R (`ORBIT_EASE`). */
+const TILT_SPEED = 1.1;
 /**
  * A mouse drag turns the view this much per pixel (radians; across, up and
  * down), as on the game page: round him, through the camera, the selfie
@@ -80,6 +82,8 @@ export class RoamControls {
   private pickSteps = 0;
   /** Q / R turn speed now (radians/s, + = left), eased. */
   private orbit = 0;
+  /** [ / ] tilt speed now (radians/s, + = look down more), eased. */
+  private tilt = 0;
   /** The camera or the selfie phone is up (the drag moves that instead). */
   private photo: 'camera' | 'selfie' | null = null;
   private readonly touch: TouchControls;
@@ -238,7 +242,7 @@ export class RoamControls {
     s.use = hit('KeyE', 'Enter') || t.useHit;
     s.exit = hit('Escape') || t.closeHit;
     s.lookYaw = this.look.yaw + t.look.yaw + this.orbitTurn((on('KeyQ') ? 1 : 0) - (on('KeyR') ? 1 : 0), dt);
-    s.lookPitch = this.look.pitch + t.look.pitch;
+    s.lookPitch = this.look.pitch + t.look.pitch + this.tiltTurn((on('BracketRight') ? 1 : 0) - (on('BracketLeft') ? 1 : 0), dt);
     s.zoom = this.look.zoom + t.look.zoom;
     this.taps.clear();
     for (const c of this.hits) if (TOOL_KEYS.has(c)) this.taps.add(c);
@@ -314,7 +318,7 @@ export class RoamControls {
     if (this.drag?.grab === 'on') endGrab(false);
     else dropPending(this.drag?.grab ?? null);
     this.drag = null;
-    this.orbit = 0;
+    this.orbit = this.tilt = 0;
     this.padLook.yaw = this.padLook.pitch = 0;
     this.sprint = false;
     this.touch.release();
@@ -333,6 +337,16 @@ export class RoamControls {
     this.orbit += (goal - this.orbit) * k;
     // (stopped: no turn at all, so the camera's auto-follow comes back)
     if (!dir && Math.abs(this.orbit) < 0.02) this.orbit = 0;
+    return turn;
+  }
+
+  /** The camera's tilt this frame from [ / ] held (`dir`: +1 ] looks down, −1 [ looks up, 0 neither), eased as `orbitTurn`. */
+  private tiltTurn(dir: number, dt: number): number {
+    const goal = dir * TILT_SPEED;
+    const k = 1 - Math.exp(-ORBIT_EASE * dt);
+    const turn = goal * dt + ((this.tilt - goal) * k) / ORBIT_EASE;
+    this.tilt += (goal - this.tilt) * k;
+    if (!dir && Math.abs(this.tilt) < 0.02) this.tilt = 0;
     return turn;
   }
 
@@ -458,7 +472,7 @@ export class RoamControls {
   }
 }
 
-const ROAM_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyE', 'Enter', 'Escape', 'KeyQ', 'KeyR']);
+const ROAM_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyE', 'Enter', 'Escape', 'KeyQ', 'KeyR', 'BracketLeft', 'BracketRight']);
 
 /** The photo album is open (the game's album, src/game/Photos.ts; roaming waits behind it: tools.ts). */
 function albumOpen(): boolean {
@@ -473,7 +487,7 @@ function albumOpen(): boolean {
  * J sit · L lie down · I the explorer menu (_explorerMenu.ts) ·
  * 6 eat or drink what he keeps (_shop.ts) · V album · ? all keys · − fly his kite (_kiteFly.ts). (Not M, N, B or K: the mini-map and its nearest
  * glider ramp, the bug report and the block look panel have them; J is
- * "Jump in" only in the overview, where these are off; Q and R turn the camera.)
+ * "Jump in" only in the overview, where these are off; Q and R turn the camera, [ and ] tilt it.)
  */
 export const TOOL_KEYS: ReadonlySet<string> = new Set([
   'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Numpad1', 'Numpad2', 'Numpad3', 'Numpad4', 'Numpad5',

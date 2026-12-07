@@ -139,7 +139,7 @@ const seat = new Vector3();
 const _v = new Vector3();
 const _w = new Vector3();
 /** The key help's lines while he is held (constant arrays: the hud compares them). */
-const KEYS_LOOK: readonly AddonKey[] = [['Q R', 'rLook', 'rstick']];
+const KEYS_LOOK: readonly AddonKey[] = [['Q R [ ]', 'rLook', 'rstick']];
 const KEYS_RACE: readonly AddonKey[] = [['Space E', 'raceHint', 'south west'], ...KEYS_LOOK];
 const KEYS_RESULT: readonly AddonKey[] = [['Space', 'raceAgain', 'south'], ['E', 'raceOut', 'west'], ...KEYS_LOOK];
 const KEYS_RESULT_DUSK: readonly AddonKey[] = [['E', 'raceOut', 'west'], ...KEYS_LOOK];

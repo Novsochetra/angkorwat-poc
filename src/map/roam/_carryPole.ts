@@ -537,7 +537,7 @@ function spill(ctx: RoamCtx, dt: number): void {
 
 const ACT_KEYS: readonly AddonKey[] = [
   ['W A S D', 'gardenKeyStop', 'lstick'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
 ];
 
 registerAddon({

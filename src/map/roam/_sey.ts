@@ -75,7 +75,7 @@ const KEYS: readonly AddonKey[] = [
   ['Space', 'seyKick', 'south'],
   ['E', 'seyLeave', 'west'],
   ['W A S D', 'seyAway', 'lstick'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
 ];
 /** A kick's whole move (s after the press): up, through, back down. */
 const KICK_TIME = 0.6;

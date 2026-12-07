@@ -609,7 +609,7 @@ function listHtml(text: string): { html: string; use: string | null; keys: [stri
 
 /** The keys of a mode (bottom left) in the language in use; the hang glider's and the balloon's with easy flying off (roam/prefs.ts) are the real ones'. */
 function keyHelp(mode: RoamMode): string {
-  const look = item(`<i>${t('rDrag')}</i> / ${key('Q')}${key('R')}`, 'rLook');
+  const look = item(`<i>${t('rDrag')}</i> / ${key('Q')}${key('R')}${key('[')}${key(']')}`, 'rLook');
   const letGo = item(key('Space'), 'rLetGo');
   const photo = item(key('4') + key('5'), 'rPhoto');
   switch (mode) {

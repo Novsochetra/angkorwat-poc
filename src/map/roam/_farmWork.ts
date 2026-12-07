@@ -1049,20 +1049,20 @@ const KEYS: Record<FarmKind, readonly AddonKey[]> = {
     ['E', 'farmKeyPlant', 'west'],
     ['Space', 'farmKeyPlant', 'south'],
     ['W A S D', 'farmStop', 'lstick'],
-    ['Q R', 'rLook', 'rstick'],
+    ['Q R [ ]', 'rLook', 'rstick'],
   ],
   reap: [
     ['E', 'farmKeyReap', 'west'],
     ['Space', 'farmKeyReap', 'south'],
     ['W A S D', 'farmStop', 'lstick'],
-    ['Q R', 'rLook', 'rstick'],
+    ['Q R [ ]', 'rLook', 'rstick'],
   ],
 };
 const KEYS_GOING: readonly AddonKey[] = [
   ['W A S D', 'farmStop', 'lstick'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
 ];
-const KEYS_LOOK: readonly AddonKey[] = [['Q R', 'rLook', 'rstick']];
+const KEYS_LOOK: readonly AddonKey[] = [['Q R [ ]', 'rLook', 'rstick']];
 
 /** The phases where E or Space plants or cuts. */
 const atWork = (p: Phase) => p === 'work' || p === 'step';

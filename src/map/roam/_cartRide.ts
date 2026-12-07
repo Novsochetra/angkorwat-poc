@@ -140,7 +140,7 @@ const ps: CartSeatState = { u: 0, roll: 0, pitch: 0, bump: 0, go: 0, t: 0 };
 /** The key help (bottom left) while he is on it: E or Space hops off, the look, the camera and the phone. */
 const KEYS: readonly AddonKey[] = [
   ['E Space', 'cartOff', 'west south'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
   ['4 5', 'rPhoto', 'dpadx'],
 ];
 /** What `hold` returns (one object, filled each step). */

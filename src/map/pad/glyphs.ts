@@ -166,6 +166,8 @@ export function padForKey(key: string): PadGlyph | null {
       return 'r2';
     case 'Q':
     case 'R':
+    case '[':
+    case ']':
       return 'rstick';
     default:
       return null;

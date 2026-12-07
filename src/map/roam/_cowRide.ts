@@ -1145,7 +1145,7 @@ const RIDE_KEYS: readonly AddonKey[] = [
   ['A D', 'rTurn', 'lstick'],
   ['Shift', 'cowKeyTrot', 'r2'],
   ['E', 'cowKeyOff', 'west'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
 ];
 
 registerAddon({

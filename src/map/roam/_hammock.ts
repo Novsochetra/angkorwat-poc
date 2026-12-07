@@ -1219,7 +1219,7 @@ const KEYS: readonly AddonKey[] = [
   ['A D', 'hamSwing', 'lstick'],
   ['E Space', 'rGetUp', 'west south'],
   ['4 5', 'rPhoto', 'dpadx'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
 ];
 
 registerAddon({

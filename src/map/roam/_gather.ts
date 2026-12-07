@@ -484,17 +484,17 @@ const KEYS: Record<GatherAction, readonly AddonKey[]> = {
   chop: [
     ['E', 'gatherHitChop', 'west'],
     ['W A S D', 'gatherKeyStop', 'lstick'],
-    ['Q R', 'rLook', 'rstick'],
+    ['Q R [ ]', 'rLook', 'rstick'],
   ],
   dig: [
     ['E', 'gatherHitDig', 'west'],
     ['W A S D', 'gatherKeyStop', 'lstick'],
-    ['Q R', 'rLook', 'rstick'],
+    ['Q R [ ]', 'rLook', 'rstick'],
   ],
   axe: [
     ['E', 'gatherHitChop', 'west'],
     ['W A S D', 'gatherKeyStop', 'lstick'],
-    ['Q R', 'rLook', 'rstick'],
+    ['Q R [ ]', 'rLook', 'rstick'],
   ],
 };
 

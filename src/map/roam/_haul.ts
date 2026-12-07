@@ -2671,7 +2671,7 @@ function frameCam(ctx: RoamCtx, dt: number): void {
 
 const KEYS: readonly AddonKey[] = [
   ['W A S D', 'gatherKeyStop', 'lstick'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
 ];
 
 function hold(ctx: RoamCtx, dt: number): AddonHold {

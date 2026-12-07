@@ -81,7 +81,7 @@ const PENDING_FOR = 12;
 /** The key help while he gives to a monk (E, Space or the stick gets him up; the drag looks). */
 const KEYS: readonly AddonKey[] = [
   ['E', 'dakUp', 'west'],
-  ['Q R', 'rLook', 'rstick'],
+  ['Q R [ ]', 'rLook', 'rstick'],
 ];
 
 /**
