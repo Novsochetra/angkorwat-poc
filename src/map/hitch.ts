@@ -12,8 +12,10 @@
  * Nothing is sent anywhere.
  *
  * The GPU test (the box's "▶ GPU test" button): on a phone the frame is bound by the GPU (Safari's Composite waits
- * for it), so each map part is hidden in turn for a moment and the frames' median interval measured with it hidden
- * and with everything shown around it; the parts are then listed by what hiding them saves (ms a frame). The loop
+ * for it). After 8 s at full pace (the GPU's clock rises slowly), each map part is hidden and shown twice in turn,
+ * each draw timed until the GPU is done (a one-pixel read after it: `drawn`), shaders made by a change waited for;
+ * the parts are then listed by what hiding them saves (ms of the draw). (Frame intervals come in whole refreshes:
+ * the first version read them and could not rank the parts.) The loop
  * runs at full pace while it tests (main.ts `pace`: `HITCH.busy`). Results also in the console and
  * `window.__gpuTest`.
  */
@@ -132,8 +134,7 @@ class Catcher {
     const t = performance.now();
     if (this.lastTick > 0) {
       const gap = now - this.lastTick;
-      if (this.gaps) this.gaps.push(gap);
-      else if (gap > LIMIT && !this.busy) this.report(gap, now);
+      if (gap > LIMIT && !this.busy) this.report(gap, now);
     }
     if (!this.box) this.show();
     this.lastTick = now;
@@ -180,14 +181,31 @@ class Catcher {
     if (this.events.length > EVENTS) this.events.shift();
   }
 
+  private readonly px = new Uint8Array(4);
+  /**
+   * The picture was drawn (main.ts, right after `post.render`; the last lap was 'before draw'). While the GPU test
+   * measures, a one-pixel read waits until the GPU is done, and the draw's time (its calls and the GPU's work) is
+   * kept: frame intervals come in whole screen refreshes (16.7 ms steps) and could not rank the parts.
+   */
+  drawn(gl: WebGLRenderingContext | WebGL2RenderingContext): void {
+    if (!this.gaps) return;
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.px);
+    this.gaps.push(performance.now() - this.mark);
+  }
+
   /** The map's parts, for the GPU test (read when it starts). */
   testParts(get: () => readonly TestPart[]): void {
     this.parts = get;
   }
 
   /** The frames' median interval over `ms`, after `settle` ms to let a change take (ms). */
-  private async measure(ms: number, settle = 400): Promise<number> {
+  private async measure(ms: number, settle = 250): Promise<number> {
     await new Promise((r) => setTimeout(r, settle));
+    // (a change that needs new shaders: wait until they are made, at most 3 s)
+    for (let k = 0, was = -1; k < 15 && this.counts.programs !== was; k++) {
+      was = this.counts.programs;
+      await new Promise((r) => setTimeout(r, 200));
+    }
     this.gaps = [];
     await new Promise((r) => setTimeout(r, ms));
     const g = this.gaps.sort((a, b) => a - b);
@@ -201,9 +219,13 @@ class Catcher {
     this.busy = true;
     const list = this.parts().filter((p) => p.object && p.object.visible && p.name !== 'roam');
     try {
+      // (a phone raises its GPU clock slowly: 8 s at full pace first)
+      this.status = 'GPU test: warming up (8 s)…';
+      this.draw();
+      await new Promise((r) => setTimeout(r, 8000));
       this.status = 'GPU test: all shown…';
       this.draw();
-      this.base = await this.measure(1500, 800);
+      this.base = await this.measure(1500);
       const first = this.base;
       // 1. Each part hidden in turn.
       const rows: Row[] = [];
@@ -220,10 +242,10 @@ class Catcher {
       for (let k = 0; k < items.length; k++) deep.push(await this.probe(`deeper ${k + 1}/${items.length}`, items[k].label, items[k].hide, items[k].show));
       deep.sort((a, b) => b.saves - a.saves);
       const line = (r: Row) => `  ${r.name.padEnd(30)} saves ${r.saves.toFixed(1).padStart(5)} ms`;
-      this.test = [`GPU test: a frame ${first.toFixed(0)} ms with all shown (${(1000 / first).toFixed(0)} fps)`, ...rows.slice(0, 8).map(line), 'Deeper (pieces):', ...deep.slice(0, 12).map(line)];
+      this.test = [`GPU test: the draw ${first.toFixed(1)} ms with all shown (until the GPU is done)`, ...rows.slice(0, 8).map(line), 'Deeper (pieces):', ...deep.slice(0, 12).map(line)];
       const full = (r: Row) => `${line(r)} (hidden: a frame ${r.hidden.toFixed(1)})`;
       (window as unknown as { __gpuTest: unknown }).__gpuTest = { first, rows, deep };
-      console.warn(`[hitch] GPU test: a frame ${first.toFixed(1)} ms with all shown\n${rows.map(full).join('\n')}\nDeeper:\n${deep.map(full).join('\n')}`);
+      console.warn(`[hitch] GPU test: the draw ${first.toFixed(1)} ms with all shown\n${rows.map(full).join('\n')}\nDeeper:\n${deep.map(full).join('\n')}`);
     } finally {
       this.busy = false;
       this.gaps = null;
@@ -240,16 +262,23 @@ class Catcher {
   private async probe(step: string, name: string, hide: () => void, show: () => void): Promise<Row> {
     this.status = `GPU test ${step}: ${name} hidden… (all shown: ${this.base.toFixed(0)} ms)`;
     this.draw();
-    hide();
-    let hidden: number;
-    try {
-      hidden = await this.measure(1300);
-    } finally {
-      show();
+    // (paired: hidden, shown, hidden, shown; the medians of each side)
+    const hid: number[] = [];
+    const shown: number[] = [];
+    for (let k = 0; k < 2; k++) {
+      hide();
+      try {
+        hid.push(await this.measure(600));
+      } finally {
+        show();
+      }
+      shown.push(await this.measure(600));
     }
-    const after = await this.measure(900);
-    const row = { name, saves: (this.base + after) / 2 - hidden, hidden };
-    this.base = after;
+    const mid = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
+    const on = (mid(shown) + this.base) / 2;
+    const hidden = hid.reduce((x, y) => x + y, 0) / hid.length;
+    const row = { name, saves: on - hidden, hidden };
+    this.base = mid(shown);
     return row;
   }
 

@@ -37,7 +37,7 @@ import { BuildWork } from './work/build';
 // (game pads: read from the start, so the loading screen's Start works with ✕)
 import { pad, padPrefs } from './pad/pad';
 import { HITCH } from './hitch';
-import { DEV_ON } from './devFlag';
+import { DEV_ON, devPick, devSwitch } from './devFlag';
 
 /**
  * World map screen — "Angkor Heritage: choose your next expedition".
@@ -95,6 +95,18 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 // (the low and medium levels' still shadows: only what is marked still casts, graphics.ts)
 stillCasters(renderer);
+// The first vertex of a triangle provokes its `flat` values (the voxel material's, the people's, the impostors': the
+// same on all three corners, so the picture is the same). ANGLE on Metal (Safari, Chrome on a Mac) otherwise rewrites
+// the index buffer of every draw with flat values in a compute pass each frame: −18 % of the GPU frame on an M1 Max
+// in the phone's overview (December 2026, helper C's Metal trace). `provoke=0` (or the Dev panel) leaves it as it was.
+const provoking = renderer.getContext().getExtension('WEBGL_provoking_vertex') as { provokingVertexWEBGL(mode: number): void; FIRST_VERTEX_CONVENTION_WEBGL: number; LAST_VERTEX_CONVENTION_WEBGL: number } | null;
+let provokeFirst = devPick('provoke') !== '0';
+const applyProvoke = () => provoking?.provokingVertexWEBGL(provokeFirst ? provoking.FIRST_VERTEX_CONVENTION_WEBGL : provoking.LAST_VERTEX_CONVENTION_WEBGL);
+applyProvoke();
+devSwitch({ label: `First vertex provokes${provoking ? '' : ' (no extension)'}`, get: () => provokeFirst, set: (v) => {
+  provokeFirst = v;
+  applyProvoke();
+} });
 
 const scene = new Scene();
 const camera = new PerspectiveCamera(40, innerWidth / innerHeight, 0.5, 9000);
@@ -1213,6 +1225,7 @@ canvas.addEventListener('webglcontextrestored', () => {
   console.info('[map] the picture is back: what was drawn once is drawn again');
   // (three has made a new shadow pass: what only still casters draw goes on it again, before the atmosphere's hook)
   stillCasters(renderer);
+  applyProvoke();
   for (const p of parts) p.restored?.();
 });
 
@@ -1401,6 +1414,8 @@ if (shot) {
       for (const p of parts) p.beforeRender?.();
       HITCH.lap('before draw');
       post.render(frame);
+      // (the GPU test times the draw until the GPU is done: hitch.ts)
+      HITCH.drawn(renderer.getContext());
       HITCH.lap('draw (WebGL)');
     }
     for (const p of parts) p.afterRender?.();

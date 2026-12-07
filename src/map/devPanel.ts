@@ -1,5 +1,5 @@
 import type { DirectionalLight, Object3D } from 'three';
-import { devKeep, devKept, devOff, devReset } from './devFlag';
+import { devKeep, devKept, devOff, devReset, devRows } from './devFlag';
 import { PHONE } from './graphics';
 
 /**
@@ -110,6 +110,8 @@ export function installDevPanel(h: DevHooks): void {
       const key = h.key;
       panel.append(row('Sun shadows', key.castShadow, (v) => (key.castShadow = v)));
     }
+    // (the switches other modules registered: devFlag.ts devSwitch)
+    for (const sw of devRows().switches) panel.append(row(sw.label, sw.get(), (v) => sw.set(v)));
     const box = document.querySelector<HTMLElement>('.hitch-box');
     if (box) panel.append(row('Freeze box shown', box.style.display !== 'none', (v) => (box.style.display = v ? '' : 'none')));
     const list = document.createElement('div');
@@ -118,7 +120,7 @@ export function installDevPanel(h: DevHooks): void {
     panel.append(list);
 
     panel.append(head('After a reload (kept)'));
-    for (const k of KEPT) {
+    for (const k of [...KEPT, ...devRows().choices]) {
       const now = devKept(k.name);
       const line = document.createElement('div');
       line.className = 'dv-pick';
