@@ -7,6 +7,7 @@ import { hash3 } from '../voxel/random';
 import { type VoxelBox, VoxelBuilder } from '../voxel/VoxelBuilder';
 import { skipBackFacets } from '../voxel/backFacets';
 import { buildVoxelMesh } from '../voxel/VoxelMesh';
+import { devPick, devSwitch } from './devFlag';
 import { graphicsNow, PHONE, pixelSize, STILL_LAYER } from './graphics';
 import { HeroBatch } from './heroBatch';
 import { len2 } from './fauna/_len';
@@ -68,7 +69,7 @@ export interface Foreground extends MapPart {
   feet: Vector3;
   /** Facing on the ledge (radians, like `rotation.y`). */
   yaw: number;
-  /** His blocks in a few draws while he roams on low (heroBatch.ts). */
+  /** His blocks in a few draws on low, roaming and on his ledge (heroBatch.ts). */
   heroBatch: HeroBatch;
   /** The explorer leaves the ledge to roam (true), or is back (false): the ledge stops / starts driving him. */
   release(roaming: boolean): void;
@@ -195,9 +196,13 @@ export function buildForeground(ctx: MapContext): Foreground {
   }
   const foot = footShadow();
   object.add(foot);
-  // Roaming on low, his blocks are drawn from a few batches, a draw per family (heroBatch.ts): ≈ 49 draws → ≈ 15.
+  // On low, his blocks are drawn from a few batches, a draw per family (heroBatch.ts): ≈ 49 draws → ≈ 15. Roaming, and
+  // on his ledge in the overview too (his still shadow there is still drawn from his own blocks: heroBatch.ts);
+  // `herobatchover=0` in the URL, or the Dev panel, draws him mesh by mesh in the overview, as before.
   const batch = new HeroBatch(explorer.object);
   object.add(batch.object);
+  let batchOverview = devPick('herobatchover') !== '0';
+  devSwitch({ label: 'Explorer batched in the overview', get: () => batchOverview, set: (v) => (batchOverview = v) });
   let world: RoamWorld | null = null;
   const footOn = new URLSearchParams(location.search).get('foot') !== '0';
   /** The disc under his feet (still shadows: low and medium; roaming): on the floor under him, fading as he goes up; none in the boat or the balloon, nor over water. */
@@ -264,8 +269,9 @@ export function buildForeground(ctx: MapContext): Foreground {
       roundHero(f.camera);
     },
     beforeRender() {
-      // (low, roaming: his shadows are none there — still shadows, the disc under his feet —, so the batch casts nothing)
-      batch.beforeRender(roaming && graphicsNow.plainBlocks && graphicsNow.stillShadows);
+      // (low: his shadows are still ones — none roaming, the disc under his feet; on the ledge his own blocks cast them —, so
+      // the batch casts nothing)
+      batch.beforeRender((roaming || batchOverview) && graphicsNow.plainBlocks && graphicsNow.stillShadows);
     },
     afterRender() {
       batch.afterRender();
