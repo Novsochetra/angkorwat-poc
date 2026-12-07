@@ -1,7 +1,8 @@
-import { Box3, BufferGeometry, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Sphere, Vector3, type BufferAttribute, type Camera, type Color, type Material, type Matrix4 } from 'three';
+import { Box3, BufferGeometry, DynamicDrawUsage, Frustum, Group, InstancedBufferAttribute, InstancedMesh, Matrix4 as Matrix4Class, Sphere, Vector3, type BufferAttribute, type Camera, type Color, type Material, type Matrix4 } from 'three';
 import type { SourceTrace } from '../../feedback/sourceTrace';
 import { VOXEL_MATERIALS, type VoxelMaterialKey } from '../../voxel/materials';
 import { openSidesIndex, unitVoxelGeometry } from '../../voxel/VoxelMesh';
+import { devLive, devPick } from '../devFlag';
 import { farJudges, graphicsNow, paintRim, pixelSize, PLAIN_HOLD, plainFrom } from '../graphics';
 
 /**
@@ -39,7 +40,25 @@ import { farJudges, graphicsNow, paintRim, pixelSize, PLAIN_HOLD, plainFrom } fr
  * that made each block stays with it (`voxelSources`: the bug report's picks).
  * A spot's blocks can be moved or recoloured (`writeMatrix`, `writeColor`,
  * then `flush` once a frame): the windsocks, the lamps.
+ *
+ * Culled spot by spot in the view (`viewCull`, December 2026, for the phones):
+ * one mesh for a family's blocks in every spot is drawn wherever one spot is
+ * in view (its sphere spans the map), and on low and medium the ramps' still
+ * blocks stayed in it everywhere, for the still shadow map: the phone's
+ * portrait overview drew the five ramps' 27 k triangles for ≈ 50 pixels, a
+ * village walk 8 k with no ramp in view. Now the spots in the view camera's
+ * frustum (`see`, every frame from `plainFar` with the camera as it is drawn)
+ * come first in each mesh, and the view camera's picture draws only them
+ * (`onBeforeRender`: its `count` for that draw); the shadow maps and any other
+ * camera (the snow's) draw them all, as before. `rampcull=0` in the URL (or
+ * the Dev panel, live) draws every spot again.
  */
+
+/** Spots in view only, in the view's picture ({@link SpotBatchOptions.viewCull}). */
+export const RAMP_CULL = { on: devPick('rampcull') !== '0' };
+devLive('ramps', 'Glider ramps: only those in view', RAMP_CULL);
+/** A spot in view stays so until its sphere is this far (m) out of the frustum (no flicker on the edge). */
+const VIEW_HOLD = 4;
 
 interface SpotData {
   n: number;
@@ -63,6 +82,8 @@ interface Family {
   pxNear: number;
   /** Its blocks in all spots. */
   blocks: number;
+  /** Instances of the spots in view, at the front of the far and the near mesh (`viewCull`). */
+  inView: [number, number];
   /** Where each spot's blocks are now: 0 the far mesh, 1 the near one, −1 left out; and the first instance. */
   where: Int8Array;
   start: Int32Array;
@@ -89,6 +110,8 @@ export interface SpotBatchOptions {
   margin?: number;
   /** Instance matrices written every frame (`writeMatrix`). */
   dynamic?: boolean;
+  /** The view camera's picture draws only the spots in its frustum (see the file's note; the shadow maps draw them all). */
+  viewCull?: boolean;
 }
 
 /** On the levels but low, the families with their own materials go plain from this share of the level's `PLAIN_PX`: their rim, unpainted, is under a tenth of a pixel. */
@@ -108,6 +131,9 @@ export class SpotBatch {
   private plain: boolean | null = null;
   private anyNear = false;
   private built = false;
+  /** The spots in the view camera's frustum (bits; `viewCull`), and the camera whose picture draws only them (null: every spot). */
+  private view = ~0;
+  private viewCam: Camera | null = null;
 
   constructor(
     readonly name: string,
@@ -171,10 +197,12 @@ export class SpotBatch {
   }
 
   /**
-   * Every frame, on the levels but low (graphics.ts `plainFar`): which spots keep their edges, family by family (the
-   * nearest of a spot's blocks within where its cut edges span the level's limit, a little further to go plain again).
+   * Every frame (graphics.ts `plainFar`, the camera as it will be drawn): the spots in view (`viewCull`), then, on the
+   * levels but low, which spots keep their edges, family by family (the nearest of a spot's blocks within where its
+   * cut edges span the level's limit, a little further to go plain again).
    */
   private judge(camera: Camera): void {
+    if (this.built && this.opts.viewCull) this.see(camera);
     if (!this.built || graphicsNow.plainBlocks || this.plain === null) return;
     _eye.setFromMatrixPosition(camera.matrixWorld);
     const pixel = pixelSize(camera);
@@ -195,6 +223,40 @@ export class SpotBatch {
       }
     }
     if (changed) this.compose();
+  }
+
+  /** How many of `order()`'s spots are in view (at its front). */
+  private front = 0;
+
+  /** The spots, those in view first (each in its own order), then the rest; sets `front`. */
+  private order(): number[] {
+    const out: number[] = [];
+    for (let s = 0; s < this.spots; s++) if (this.view & (1 << s)) out.push(s);
+    this.front = out.length;
+    for (let s = 0; s < this.spots; s++) if (!(this.view & (1 << s))) out.push(s);
+    return out;
+  }
+
+  /** The spots in `camera`'s frustum (`viewCull`): put first in each mesh, the only ones its picture draws. */
+  private see(camera: Camera): void {
+    const on = RAMP_CULL.on;
+    this.viewCam = on ? camera : null;
+    let mask = ~0;
+    if (on) {
+      _pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      _frustum.setFromProjectionMatrix(_pm);
+      mask = 0;
+      for (let s = 0; s < this.spots; s++) {
+        const sphere = this.spheres[s];
+        if (!sphere) continue;
+        _sphere.copy(sphere);
+        if (this.view & (1 << s)) _sphere.radius += VIEW_HOLD;
+        if (_frustum.intersectsSphere(_sphere)) mask |= 1 << s;
+      }
+    }
+    if (mask === this.view) return;
+    this.view = mask;
+    this.compose();
   }
 
   /** The spots near the camera (bits): on the plain level their blocks keep their edges. */
@@ -316,6 +378,7 @@ export class SpotBatch {
       edge: 0,
       pxNear: ~0,
       blocks: 0,
+      inView: [0, 0],
       where: new Int8Array(this.spots).fill(-1),
       start: new Int32Array(this.spots),
       own,
@@ -323,6 +386,20 @@ export class SpotBatch {
       dirty: new Set(),
     };
     this.fams.set(key, fam);
+    // (the view camera's picture: only the spots in view, at the front; every other draw, the shadow maps', all of them)
+    for (const [w, m] of [fam.far, fam.near].entries()) {
+      let kept = -1;
+      m.onBeforeRender = (_r, _s, cam) => {
+        if (cam !== this.viewCam || kept >= 0) return;
+        kept = m.count;
+        m.count = fam.inView[w];
+      };
+      m.onAfterRender = () => {
+        if (kept < 0) return;
+        m.count = kept;
+        kept = -1;
+      };
+    }
     return fam;
   }
 
@@ -334,7 +411,11 @@ export class SpotBatch {
       const counts = [0, 0];
       const meshes = [fam.far, fam.near];
       const src: (SourceTrace | undefined)[][] = [[], []];
-      for (let s = 0; s < this.spots; s++) {
+      // (the spots in view first, then the rest: the view's picture draws the first ones only, `onBeforeRender`)
+      const order = this.order();
+      for (let j = 0; j < order.length; j++) {
+        if (j === this.front) fam.inView = [counts[0], counts[1]];
+        const s = order[j];
         const p = fam.per[s];
         if (!p || this.hidden & (1 << s) || !(this.shown & (1 << s))) {
           fam.where[s] = -1;
@@ -352,6 +433,7 @@ export class SpotBatch {
         fam.start[s] = at;
         counts[w] += p.n;
       }
+      if (this.front === order.length) fam.inView = [counts[0], counts[1]];
       for (const w of [0, 1]) {
         const mesh = meshes[w];
         mesh.count = counts[w];
@@ -379,6 +461,9 @@ export class SpotBatch {
 
 const _lo = new Vector3();
 const _eye = new Vector3();
+const _pm = new Matrix4Class();
+const _frustum = new Frustum();
+const _sphere = new Sphere();
 
 /** The largest cut edge of a family's blocks (m, world), as the shader cuts them (graphics.ts `chamferOf`: a block's own radius, at most 0.45 of its smallest side, else that side × the family's bevel). */
 function edgeOf(fam: Family): number {

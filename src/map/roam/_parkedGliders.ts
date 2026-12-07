@@ -66,7 +66,7 @@ export class ParkedGliders {
     const sail = coarseSail(shape.families[0]);
     this.n = n;
     this.twice = !!sail && 2 * n < 31;
-    this.batch = new SpotBatch('glider', this.twice ? 2 * n : n, { split: true, ownMaterials: true });
+    this.batch = new SpotBatch('glider', this.twice ? 2 * n : n, { split: true, ownMaterials: true, viewCull: true });
     for (let i = 0; i < n; i++) this.batch.add(i, shape.families, rigs[i]);
     if (this.twice) for (let i = 0; i < n; i++) this.batch.add(n + i, [sail!.mesh, ...shape.families.slice(1)], rigs[i]);
     this.batch.finish();

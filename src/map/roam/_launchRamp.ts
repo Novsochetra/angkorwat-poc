@@ -445,8 +445,9 @@ export class LaunchRamps {
     this.lit = new Float32Array(n * 2).fill(-1);
     // The still blocks, ramp by ramp (the glow's first block the lantern, its second the beacon); the windsocks
     // (one model, placed on every pole: its blocks first in each ramp's share of a family) with the prayer flags.
-    this.still = new SpotBatch('launchRamp', n, { split: true, bare: true });
-    this.socks = new SpotBatch('launchRamp:windsock', n, { ownMaterials: true, dynamic: true, margin: 1.5 });
+    // (the view draws only the ramps in it, the shadow maps all: _rampBatch.ts `viewCull`)
+    this.still = new SpotBatch('launchRamp', n, { split: true, bare: true, viewCull: true });
+    this.socks = new SpotBatch('launchRamp:windsock', n, { ownMaterials: true, dynamic: true, margin: 1.5, viewCull: true });
     const ws = windsock();
     const sockGroup = buildVoxelMesh(ws, { quality: 'medium', name: 'launchRamp:windsock' });
     const sockMeshes = sockGroup.children as InstancedMesh[];
