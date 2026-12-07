@@ -70,7 +70,8 @@ const _cutSphere = new Sphere();
  * its box does not: the phone's portrait overview leaves out 13 draws more, a walk 12–16, the hang glider 20–25, and
  * the picture is the same (helper A's test, pixel by pixel). The pad: the leaves sway in the shader by up to ≈ 0.8 m
  * in a strong wind (veg/sway.ts), the blocks' bevels reach a hair past their box. The bamboo ladders on the sugar
- * palms bend further with their trunks (hamlet/_psBend.ts, up to ≈ 2.5 m): those meshes keep the sphere's test only.
+ * palms bend further with their trunks (hamlet/_psBend.ts, up to ≈ 2.5 m): those meshes keep the sphere's test only,
+ * as do meshes marked `userData.boxless` (the explorer's batches, heroBatch.ts: his joints place the blocks).
  * The box is worked out from the instances (each block's box, turned) when the mesh's blocks change
  * (`instanceMatrix.version`, `count`), else kept (`computed`, `blocks`: how many boxes and blocks so far; `culled`:
  * draws left out; a shot has them as `window.__boxCut`). `boxcut=0` in the URL (or the Dev panel, live) turns it off.
@@ -89,7 +90,7 @@ const _wbox = new Box3();
 /** A mesh the box test leaves to three's sphere: blocks its shader moves further than the pad (or several materials). */
 function boxless(mesh: InstancedMesh): boolean {
   const m = mesh.material as Material | Material[];
-  return Array.isArray(m) || m.name.includes('ps-bend');
+  return Array.isArray(m) || m.name.includes('ps-bend') || mesh.userData.boxless === true;
 }
 
 /** The box round a voxel mesh's blocks (its own space), from each instance's box (its geometry's box, turned): kept while its blocks stay. */

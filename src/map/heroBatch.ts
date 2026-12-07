@@ -252,6 +252,8 @@ export class HeroBatch {
         mesh.name = `heroBatch:${(first.material as Material).name.slice(6)}`;
         // (culled on the sphere round his meshes, set each frame: `beforeRender`)
         mesh.boundingSphere = new Sphere();
+        // (its blocks are placed by his joints in the shader: their matrices are no box in the world, shortView.ts `boxless`)
+        mesh.userData.boxless = true;
         mesh.castShadow = false;
         mesh.receiveShadow = first.receiveShadow;
         this.batches.set(key, mesh);
