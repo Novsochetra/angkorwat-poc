@@ -2,7 +2,7 @@ import { Group } from 'three';
 import { traceSource } from '../../feedback/sourceTrace';
 import { VoxelBuilder } from '../../voxel/VoxelBuilder';
 import { buildVoxelMesh } from '../../voxel/VoxelMesh';
-import { ShadowGate, splitByPlace } from '../cull';
+import { OverviewHide, ShadowGate, splitByPlace } from '../cull';
 import { JUNGLE_SITES, type JungleSite } from '../layout';
 import type { MapContext, MapFrame, MapPart, Subject } from '../types';
 import { plantDetail } from '../veg/detail';
@@ -101,6 +101,8 @@ export function buildCamps(ctx: MapContext): MapPart {
   fx.finish(voxels);
   object.add(fx.object);
   const shadows = new ShadowGate(true).addAll(places);
+  // (under the canopy: out of the overview's picture, cull.ts)
+  const overview = new OverviewHide(places);
   const blocks = b.boxes.length + (swing?.blocks ?? 0);
   const sp = swingSpot();
   const s = sp ? `, swing: stand at ${sp.stand.x.toFixed(1)},${sp.stand.z.toFixed(1)} facing ${((sp.yaw * 180) / Math.PI).toFixed(0)}°` : '';
@@ -112,6 +114,7 @@ export function buildCamps(ctx: MapContext): MapPart {
     blocks,
     update(f: MapFrame) {
       shadows.update(f);
+      overview.update(f);
       fx.update(f, ctx.renderer);
       swing?.update(f);
     },

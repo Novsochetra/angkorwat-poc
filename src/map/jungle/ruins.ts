@@ -1,7 +1,7 @@
 import { Group } from 'three';
 import { VoxelBuilder } from '../../voxel/VoxelBuilder';
 import { buildVoxelMesh } from '../../voxel/VoxelMesh';
-import { ShadowGate, splitByPlace } from '../cull';
+import { OverviewHide, ShadowGate, splitByPlace } from '../cull';
 import { JUNGLE_SITES, type JungleSiteKind } from '../layout';
 import { SacredSet } from '../sacred/set';
 import type { MapContext, MapFrame, MapPart } from '../types';
@@ -82,7 +82,10 @@ export function buildJungleRuins(ctx: MapContext): MapPart {
   // (the sculpted pieces are made just after the build, their lights with them: then the glow)
   let glow: ShrineGlow | null = null;
   later(() => object.add((glow = new ShrineGlow(lights)).object));
-  for (const part of splitByPlace(b, built, JOIN).parts) object.add(buildVoxelMesh(part, { quality: 'medium', name: 'jungle' }));
+  const sites = splitByPlace(b, built, JOIN).parts.map((part) => buildVoxelMesh(part, { quality: 'medium', name: 'jungle' }));
+  object.add(...sites);
+  // (under the canopy: out of the overview's picture, cull.ts)
+  const overview = new OverviewHide(...sites);
   // The sculpted bodies' hidden blocks: in the walk map (roam/walkmap.ts), never drawn, never picked.
   const solid = buildVoxelMesh(hidden, { quality: 'low', name: 'jungle-solid', castShadow: false, receiveShadow: false });
   solid.visible = false;
@@ -95,6 +98,7 @@ export function buildJungleRuins(ctx: MapContext): MapPart {
     blocks: b.boxes.length,
     update: (f: MapFrame) => {
       shadows.update(f);
+      overview.update(f);
       glow?.update(f);
       sacred.update(f);
     },

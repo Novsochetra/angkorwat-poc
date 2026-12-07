@@ -5,6 +5,17 @@ import type { PlaceId } from './types';
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 /**
+ * Where the map camera last put the camera (`pose`: the overview's, a place's view, the flights between, with their
+ * sway), and whether that was the overview at rest (`overview`: no place picked, no flight). A part tells the rig's
+ * camera from the free camera's, a video's or `cam=`'s (which never call `update`) by it: `rigOverview` (cull.ts
+ * `OverviewHide`: the jungle's sites, out of the overview's picture only; the places' views see some of them).
+ */
+export const RIG = { pose: new Vector3(Number.NaN, Number.NaN, Number.NaN), overview: false };
+
+/** The camera is the map camera's on the overview this frame (not a place's view or a flight, not the free camera's, a video's, `cam=`'s, nor roaming's). */
+export const rigOverview = (camera: PerspectiveCamera): boolean => RIG.overview && camera.position.equals(RIG.pose);
+
+/**
  * The map camera. At rest it breathes: a very slow sway (periods of 30–50 s),
  * and it leans a little towards the mouse (parallax). Picking a place flies
  * it there in a soft arc; picking none flies it back to the overview.
@@ -104,5 +115,7 @@ export class MapCameraRig {
     this._v.copy(this.target).addScaledVector(this._side, turn);
     this._v.y += dist * (sway * w(41) * 0.0015 - this.lean.y * 0.002);
     this.camera.lookAt(this._v);
+    RIG.pose.copy(this.camera.position);
+    RIG.overview = this.focused === null && this.flight >= 1;
   }
 }

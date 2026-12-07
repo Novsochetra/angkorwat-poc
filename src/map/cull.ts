@@ -2,6 +2,8 @@ import { Box3, Frustum, InstancedBufferAttribute, Matrix4, Sphere, Vector3, type
 import { getVoxelMaterial, VOXEL_MATERIALS, type VoxelMaterialKey } from '../voxel/materials';
 import { VoxelBuilder, type VoxelBox } from '../voxel/VoxelBuilder';
 import { shownSides } from '../voxel/VoxelMesh';
+import { rigOverview } from './camera';
+import { devLive, devPick } from './devFlag';
 import { graphicsNow } from './graphics';
 import type { MapFrame } from './types';
 
@@ -26,6 +28,8 @@ import type { MapFrame } from './types';
  *   sites, camps, village, paddies and hamlets (their own gates), the land,
  *   temples, road and ledge (main.ts; the land `addLive`: its plain twins
  *   join as they are made), the jungle's tiles (vegetation.ts, `CastView`).
+ * - `OverviewHide`: what stands under the jungle's canopy (its sites and
+ *   camps) is left out of the overview's picture.
  */
 
 /** Frames at load when every gated mesh casts and is drawn wherever the camera looks (its shaders compile then). */
@@ -174,6 +178,46 @@ export class ShadowGate {
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       it.obj.castShadow = this.view.seesShadow(it.c, it.r, it.h);
+    }
+  }
+}
+
+/**
+ * The jungle's sites and camps under the canopy, left out of the map camera's picture on the overview (December 2026,
+ * for the phones): from the overview at rest (camera.ts `rigOverview`: no place picked, no flight; its sway and lean
+ * are a few decimetres) the crowns hide what was built there (stone, wood, cloth, brass, the clearing's grass), for
+ * no pixel: the same picture with and without them. Their own trees stay (leaves, bark, flowers: `TREE_FAMILIES`):
+ * they are the canopy, and on a wide screen a site's crowns stand on the overview's horizon. A place's view looks
+ * down steeper and sees bits of the ruins (a ruin's stones through the leaves from Angkor Wat's), so there and in the
+ * flights they stay. Only the picture: their meshes
+ * leave the view camera's layer 0 and keep their other layers, so the still shadow map (drawn with the still layer:
+ * graphics.ts `stillCasters`) and the snow's cover still have them, and nothing waits to be drawn again when roaming
+ * begins. Any other camera (the free camera, a video's, `cam=`) and roaming see them. `canopyhide=0` in the URL (or
+ * the Dev panel, live) keeps them in the overview.
+ */
+export const CANOPY_HIDE = { on: devPick('canopyhide') !== '0' };
+devLive('canopy', 'Jungle sites: left out of the overview', CANOPY_HIDE);
+
+/** The voxel families of a jungle site's own trees, which `OverviewHide` keeps: part of the canopy that hides the rest. */
+const TREE_FAMILIES = new Set(['mapLeaf', 'mapBark', 'petal']);
+
+export class OverviewHide {
+  private readonly meshes: Object3D[] = [];
+  private hidden = false;
+
+  /** The meshes under `roots`, as they are now, but the trees' (`TREE_FAMILIES`, by the family in the mesh's name). */
+  constructor(...roots: Object3D[]) {
+    for (const root of roots) root.traverse((o) => void ((o as Mesh).isMesh && !TREE_FAMILIES.has(o.name.slice(o.name.lastIndexOf(':') + 1)) && this.meshes.push(o)));
+  }
+
+  /** Every frame: out of the picture while the map camera shows the overview. */
+  update(f: MapFrame): void {
+    const hide = CANOPY_HIDE.on && f.roam === 'overview' && rigOverview(f.camera);
+    if (hide === this.hidden) return;
+    this.hidden = hide;
+    for (const m of this.meshes) {
+      if (hide) m.layers.disable(0);
+      else m.layers.enable(0);
     }
   }
 }
