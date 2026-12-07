@@ -1,0 +1,84 @@
+/**
+ * The developer's switch on the live site (December 2026: to find on a real phone what costs frames and heat).
+ *
+ * `?dev=1` once turns dev on for this browser (kept in localStorage `angkor-dev`): the Dev panel (devPanel.ts) and
+ * the freeze catcher (hitch.ts) show on every visit after; `?dev=0` turns it off and forgets its choices. Players
+ * never see it: nothing is downloaded for it unless it is on.
+ *
+ * `devPick(name)` is a choice the page reads once at load (shadow reads, the leaves' sway, …): the address's value
+ * first, else the Dev panel's (kept while dev is on: the panel sets it and reloads), else null.
+ */
+
+const KEY = 'angkor-dev';
+const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
+
+function load(): Record<string, string> | null {
+  try {
+    const want = params.get('dev');
+    if (want === '0') {
+      localStorage.removeItem(KEY);
+      return null;
+    }
+    const raw = localStorage.getItem(KEY);
+    const kept = raw ? (JSON.parse(raw) as Record<string, string>) : null;
+    if (want === '1' && !kept) {
+      localStorage.setItem(KEY, '{}');
+      return {};
+    }
+    return kept && typeof kept === 'object' ? kept : null;
+  } catch {
+    return params.get('dev') === '1' ? {} : null;
+  }
+}
+
+const kept = load();
+
+/** Dev is on for this browser (`?dev=1` once; never in a shot). */
+export const DEV_ON = kept !== null && params.get('shot') !== '1';
+
+/** A load-time choice: the address's value, else the Dev panel's kept one (dev on), else null. */
+export function devPick(name: string): string | null {
+  const v = params.get(name);
+  if (v !== null) return v;
+  return DEV_ON ? (kept?.[name] ?? null) : null;
+}
+
+/** The Dev panel's kept choice now (null: the game's own). */
+export function devKept(name: string): string | null {
+  return kept?.[name] ?? null;
+}
+
+/** Keep a load-time choice (null: back to the game's own) and reload so it takes effect. */
+export function devKeep(name: string, value: string | null, reload = true): void {
+  if (!kept) return;
+  if (value === null) delete kept[name];
+  else kept[name] = value;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(kept));
+  } catch {
+    // (private browsing: the choice lasts this page only)
+  }
+  if (reload) location.reload();
+}
+
+/** Turn dev off for this browser (and forget its choices), then reload. */
+export function devOff(): void {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // (nothing kept)
+  }
+  const u = new URL(location.href);
+  u.searchParams.delete('dev');
+  location.href = u.toString();
+}
+
+/** Forget every kept choice (dev stays on), then reload. */
+export function devReset(): void {
+  try {
+    localStorage.setItem(KEY, '{}');
+  } catch {
+    // (nothing kept)
+  }
+  location.reload();
+}

@@ -37,6 +37,7 @@ import { BuildWork } from './work/build';
 // (game pads: read from the start, so the loading screen's Start works with ✕)
 import { pad, padPrefs } from './pad/pad';
 import { HITCH } from './hitch';
+import { DEV_ON } from './devFlag';
 
 /**
  * World map screen — "Angkor Heritage: choose your next expedition".
@@ -256,6 +257,8 @@ const atmosphere: Atmosphere = await safe('atmosphere', async () => {
 const parts: MapPart[] = [atmosphere];
 // (the freeze catcher's GPU test hides them in turn: hitch.ts)
 HITCH.testParts(() => parts);
+// (the Dev panel, dev on in this browser (`?dev=1` once: devFlag.ts): parts and costly things turned on and off live)
+if (DEV_ON && !shot) void import('./devPanel').then((m) => m.installDevPanel({ parts: () => parts, key: atmosphere.key ?? null })).catch((e) => console.warn('[map] dev panel failed', e));
 
 type Builder = (ctx: MapContext) => MapPart | Promise<MapPart>;
 /** The parts `cutCovered` leaves covered sides out of (below, after the build: cull.ts). */

@@ -1,6 +1,7 @@
 import { Vector2, Vector4, type InstancedMesh, type Material, type Object3D, type Texture, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
 import { getVoxelMaterial } from '../../voxel/materials';
 import { getVoxelDepthMaterial } from '../../voxel/shadow';
+import { devPick } from '../devFlag';
 import { PHONE } from '../graphics';
 import type { HeightField } from '../heightfield';
 import { buildLandMap } from '../sky/mist';
@@ -114,7 +115,7 @@ const LEAF_SWAY_CUT = `#define SW_CUT\n${LEAF_SWAY}`;
  * December 2026), and from the overview the calm rock is too small to see. `sway=1|0` in the address picks either.
  */
 const STILL = (() => {
-  const want = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('sway');
+  const want = typeof location === 'undefined' ? null : devPick('sway');
   return want === '0' || (want !== '1' && PHONE);
 })();
 const STILL_DEF = STILL ? '#define SW_STILL\n' : '';

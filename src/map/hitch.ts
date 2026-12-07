@@ -25,9 +25,10 @@ export interface TestPart {
 }
 
 import type { Object3D } from 'three';
+import { DEV_ON, devPick } from './devFlag';
 
-const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
-const raw = params.get('hitch');
+// (on with `?hitch=`, or with dev on (devFlag.ts) unless its panel turned the box off)
+const raw = devPick('hitch') ?? (DEV_ON ? '1' : null);
 const ON = raw !== null && raw !== '0';
 const LIMIT = ON && Number(raw) > 1 ? Number(raw) : 150;
 /** Events kept (the last few seconds' worth). */

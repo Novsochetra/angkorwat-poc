@@ -1,4 +1,5 @@
 import { ShaderChunk } from 'three';
+import { devPick } from '../devFlag';
 import { PHONE } from '../graphics';
 
 /**
@@ -10,13 +11,13 @@ import { PHONE } from '../graphics';
  * On a phone one hardware compare stays (its 2×2 filter still softens the edge a little; the picture is small and
  * drawn at one pixel per CSS pixel on low, so the edge looks much the same).
  *
- * `shadowtaps=1|5` in the address picks either on any machine (a check compares them). Call once, before any
+ * `shadowtaps=1|5` in the address (or the Dev panel: devFlag.ts) picks either on any machine (a check compares them). Call once, before any
  * material compiles.
  */
 export function phoneShadows(): void {
   if (installed) return;
   installed = true;
-  const want = new URLSearchParams(location.search).get('shadowtaps');
+  const want = devPick('shadowtaps');
   if (want === '5' || (want !== '1' && !PHONE)) return;
   const chunk = ShaderChunk.shadowmap_pars_fragment;
   const from = chunk.indexOf('shadow = (\n\t\t\t\t\ttexture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 0, 5, phi )');

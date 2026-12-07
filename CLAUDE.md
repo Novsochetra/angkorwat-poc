@@ -177,6 +177,11 @@ checks, which file does what) is `docs/map-work/BRIEF.md`. Target look:
   (`window.__gpuTest`). From it (an iPhone 14 Pro, December 2026: sun shadows and trees the costliest) a phone reads
   the sun's shadow once a pixel (`sky/phoneShadows.ts`, `shadowtaps=1|5`) and its leaves stand still (`veg/sway.ts`
   `SW_STILL`, `sway=0|1`).
+- The Dev panel on the live site (`?dev=1` once: kept in this browser, localStorage `angkor-dev`; `?dev=0` off;
+  `src/map/devFlag.ts`, `src/map/devPanel.ts`, loaded only when on): a "DEV" button on the left opens it. Now: each
+  map part shown or hidden, "Only land + water", the sun's shadows, the freeze box. After a reload (kept): shadow
+  reads a pixel, the leaves' sway, the freeze catcher (`devPick(name)`: the address first, then the panel's choice).
+  Dev on also turns the freeze catcher on.
 - The console line `[map] built in …` lists build times and blocks per part,
   and names any part that failed (the rest of the map still loads);
   `[map] shaders compiled in N ms` follows. `window.__frame` is the live
