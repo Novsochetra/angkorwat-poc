@@ -439,6 +439,9 @@ scene.add(atmosphere.object, lampSlots().object);
 // The land, trees, temples and road never move: they draw only the block sides that can face the camera.
 // (the hamlets too: their places' blocks never move — the market's toggles and the back hamlet's near plants change instances, read again then; the sugar-palm village in pieces, hamlet/_pieces.ts)
 for (const p of parts) if (['terrain', 'vegetation', 'path', 'jungle', 'hamlet'].includes(p.name) || p.name.startsWith('landmark:')) skipBackFacets(p.object);
+// (the floating village's still blocks, in pieces, and its market's toggles: not its rafts, which bob and rock — village/index.ts)
+const villageBlocks = parts.find((p) => p.name === 'village')?.object.getObjectByName('village:blocks');
+if (villageBlocks) skipBackFacets(villageBlocks);
 // …and, as plain boxes, not the sides that lie against the next block (cull.ts; the trees' own: veg/sway.ts).
 timings.covered = Math.round(cutCovered(coverRoots(), undefined, work.knownCover).ms);
 // What never moves casts the low and medium levels' still shadows (graphics.ts): the land, trees, temples, road, jungle

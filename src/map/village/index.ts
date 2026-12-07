@@ -1,8 +1,10 @@
-import { Group, Vector3, type ShaderMaterial } from 'three';
+import { Box3, Group, Mesh, Vector3, type Frustum, type InstancedMesh, type ShaderMaterial } from 'three';
 import { hash3 } from '../../voxel/random';
 import { VoxelBuilder } from '../../voxel/VoxelBuilder';
-import { buildVoxelMesh } from '../../voxel/VoxelMesh';
+import { buildVoxelMesh, type VoxelQuality } from '../../voxel/VoxelMesh';
+import { devChoice, devPick } from '../devFlag';
 import { MkBuild } from '../hamlet/_mkKit';
+import { buildVoxelPieces } from '../hamlet/_pieces';
 import { buildSteam } from '../hamlet/_mkSteam';
 import { Toggles } from '../hamlet/_mkToggles';
 import { Frame } from '../landmarks/_prasatKit';
@@ -64,6 +66,15 @@ const HEAR_NEAR = 330;
 /** The camera within this (m): the market follows the clock, its steam, smoke and pool of light show. */
 const MARKET_NEAR = 330;
 
+/**
+ * The still blocks in pieces (`stillInPieces`), or one mesh a family as before (`villagepieces=0` in the URL, or the
+ * Dev panel: to compare on a phone).
+ */
+devChoice({ name: 'villagepieces', label: 'Floating village blocks', values: [[null, 'Pieces (game)'], ['0', 'One mesh a family']] });
+const PIECES = devPick('villagepieces') !== '0';
+/** The still blocks' pieces: about this many blocks a piece, at most this many a family (hamlet/_pieces.ts). */
+const PIECE = { per: 400, most: 12 };
+
 export function buildVillage(ctx: MapContext): MapPart {
   // (the map's own plants, bananas and papayas: their cheap form on the low graphics level, veg/detail.ts)
   plantDetail(ctx.quality);
@@ -107,15 +118,8 @@ export function buildVillage(ctx: MapContext): MapPart {
   const object = new Group();
   object.name = 'village';
   const quality = ctx.quality === 'low' ? 'low' : 'medium';
-  // (the village's blocks and the market's in one mesh a family: the market's boxes carry their toggles, the rest none)
-  const all = new MkBuild();
-  all.b.append(world);
-  for (let i = 0; i < world.boxes.length; i++) all.tags.push(0);
-  all.b.append(market.mk.b);
-  for (const tag of market.mk.tags) all.tags.push(tag);
-  const blocks = buildVoxelMesh(all.b, { quality, name: 'village' });
+  const { blocks, toggles, count } = PIECES ? stillInPieces(world, market.mk, quality) : oneMeshAFamily(world, market.mk, quality);
   object.add(blocks);
-  const toggles = new Toggles(blocks, all);
   const floating = buildVoxelMesh(floaters.b, { quality, name: 'village:floating' });
   object.add(floating);
   const bob = new Bobbing(floaters.rafts);
@@ -161,7 +165,7 @@ export function buildVillage(ctx: MapContext): MapPart {
   return {
     name: 'village',
     object,
-    blocks: all.b.boxes.length + floaters.b.boxes.length,
+    blocks: count + floaters.b.boxes.length,
     update(f: MapFrame) {
       shadows.update(f);
       bob.clock(f.t);
@@ -242,4 +246,95 @@ function hyacinthBeds(fl: Floaters, field: MapContext['field']): void {
     if (FLOATING.some((f) => Math.hypot(f.x - x, f.z - z) < Math.max(f.w, f.d) * 0.75 + 1.5)) return;
     hyacinth(fl, x, z, n, 800 + i);
   });
+}
+
+/** The village's blocks (in the part), the market's toggles over them, and how many blocks. */
+interface VillageBlocks {
+  blocks: Group;
+  toggles: Toggles;
+  count: number;
+}
+
+/**
+ * The still blocks in pieces. One mesh a family, the village (its houses, the
+ * pagoda, the market: 9,384 blocks) was drawn whole wherever any of it was in
+ * view: the phone's walk on the jetty (perf.mjs `village`, 844 × 390) drew
+ * them all for the ≈ 410 in its view, ≈ 0.16 M of its 1.02 M triangles. Now
+ * each family's blocks that never change are cut into compact pieces by where
+ * they stand (hamlet/_pieces.ts: `PIECE`, 24 meshes in all), a mesh each,
+ * each drawn only when the box round its blocks is in view
+ * ({@link culledByBox}): that walk draws 13 of them, ≈ 5,100 blocks (in
+ * portrait ≈ 4,800), 0.12 M triangles in 28 draws (19 before); with the whole
+ * village in view (`villagefar`) 59 draws (41). The block sides that face away
+ * from the camera are left out too (main.ts, voxel/backFacets.ts), but only in
+ * pieces whose blocks all stand square: 97 % of the village's wood is turned
+ * (each house its own way), so mostly the pagoda's stone. On medium and up a
+ * far piece goes plain on its own (graphics.ts `plainFar`; the near ones keep
+ * their edges). The market's goods, tarps and parasols that come and go
+ * (hamlet/_mkToggles.ts) stay one mesh a family, in the order its toggles know
+ * them. All of them are one group (`village:blocks`), as the one mesh a family
+ * was, so the sides that one block covers of another are worked out across
+ * the pieces and families as before (cull.ts `cutCovered` works per group):
+ * the same sides drawn, the same picture (low: pixel for pixel).
+ */
+function stillInPieces(world: VoxelBuilder, mk: MkBuild, quality: VoxelQuality): VillageBlocks {
+  const still = new VoxelBuilder();
+  const moving = new MkBuild();
+  for (const box of world.boxes) still.boxes.push(box);
+  mk.b.boxes.forEach((box, i) => {
+    const tag = mk.tags[i] ?? 0;
+    if (tag === 0) still.boxes.push(box);
+    else {
+      moving.b.boxes.push(box);
+      moving.tags.push(tag);
+    }
+  });
+  const toggled = buildVoxelMesh(moving.b, { quality, name: 'village' });
+  const toggles = new Toggles(toggled, moving);
+  const pieces = buildVoxelPieces(still, { quality, name: 'village' }, PIECE.per, PIECE.most);
+  const blocks = new Group();
+  blocks.name = 'village:blocks';
+  // (a voxel group, as buildVoxelMesh makes one: picks name its blocks in map metres; cull.ts covers per group)
+  blocks.userData.voxelOffset = new Vector3();
+  for (const g of [...pieces.children, toggled]) for (const m of [...g.children]) blocks.add(m);
+  for (const m of blocks.children) culledByBox(m as InstancedMesh);
+  return { blocks, toggles, count: still.boxes.length + moving.b.boxes.length };
+}
+
+const _box = new Box3();
+
+/**
+ * A piece is drawn (by a camera or a shadow map) only when the box round its
+ * blocks is in that view, not only the sphere round them three tests: a piece
+ * of a row of houses is long and its sphere wide, and the camera mostly
+ * stands among them. The box is the blocks' own (as built: a block folded away
+ * by a toggle or the hammock only makes it looser), grown by the most a block's
+ * rounded edge reaches out of it (the block shader pushes a covered side's
+ * bevel up to its radius into the neighbour: under half its smallest side).
+ * After three's own test, and whatever the map adds to it (shortView.ts).
+ */
+function culledByBox(mesh: InstancedMesh): void {
+  const box = mesh.boundingBox;
+  if (!mesh.isInstancedMesh || !box || box.isEmpty()) return;
+  const e = mesh.instanceMatrix.array;
+  let reach = 0;
+  for (let i = 0; i < mesh.count; i++) {
+    const k = i * 16;
+    reach = Math.max(reach, 0.5 * Math.min(Math.hypot(e[k], e[k + 1], e[k + 2]), Math.hypot(e[k + 4], e[k + 5], e[k + 6]), Math.hypot(e[k + 8], e[k + 9], e[k + 10])));
+  }
+  const own = box.clone().expandByScalar(reach + 0.05);
+  mesh.intersectsFrustum = function (this: InstancedMesh, frustum: Frustum): boolean {
+    return Mesh.prototype.intersectsFrustum.call(this, frustum) && frustum.intersectsBox(_box.copy(own).applyMatrix4(this.matrixWorld));
+  };
+}
+
+/** The village's blocks and the market's in one mesh a family (the market's boxes carry their toggles, the rest none): as before. */
+function oneMeshAFamily(world: VoxelBuilder, mk: MkBuild, quality: VoxelQuality): VillageBlocks {
+  const all = new MkBuild();
+  all.b.append(world);
+  for (let i = 0; i < world.boxes.length; i++) all.tags.push(0);
+  all.b.append(mk.b);
+  for (const tag of mk.tags) all.tags.push(tag);
+  const blocks = buildVoxelMesh(all.b, { quality, name: 'village' });
+  return { blocks, toggles: new Toggles(blocks, all), count: all.b.boxes.length };
 }
