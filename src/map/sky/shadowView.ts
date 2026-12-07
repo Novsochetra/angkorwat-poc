@@ -45,20 +45,21 @@ export function shadowFromView(): void {
     parsF.replace(
       varying,
       `#ifdef SHADOW_FROM_VIEW
-			// (worked out at the start of the lights, lights_fragment_begin)
+			// (worked out at the start of the lights, lights_fragment_begin: a local of main, so no global array)
 			uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];
-			vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];
 		#else
 			${varying}
 		#endif`,
     );
   ShaderChunk.lights_fragment_begin = `#ifdef SHADOW_FROM_VIEW
-{
 	// The world point (the view matrix is a turn and a move) pushed out along the normal, as shadowmap_vertex does.
-	vec3 sfvWorld = cameraPosition - vViewPosition * mat3( viewMatrix );
-	vec3 sfvNormal = normalize( ( vec4( vNormal, 0.0 ) * viewMatrix ).xyz );
-	for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) vDirectionalShadowCoord[ i ] = directionalShadowMatrix[ i ] * vec4( sfvWorld + sfvNormal * directionalLightShadows[ i ].shadowNormalBias, 1.0 );
-}
+	vec4 sfvShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];
+	{
+		vec3 sfvWorld = cameraPosition - vViewPosition * mat3( viewMatrix );
+		vec3 sfvNormal = normalize( ( vec4( vNormal, 0.0 ) * viewMatrix ).xyz );
+		for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) sfvShadowCoord[ i ] = directionalShadowMatrix[ i ] * vec4( sfvWorld + sfvNormal * directionalLightShadows[ i ].shadowNormalBias, 1.0 );
+	}
+	#define vDirectionalShadowCoord sfvShadowCoord
 #endif
 ${lights}`;
   console.info('[map] shadow coordinate: per pixel in the voxel programs');
