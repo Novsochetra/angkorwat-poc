@@ -13,6 +13,7 @@ import {
   Vector3,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
+import { devLive, devPick } from '../devFlag';
 
 /**
  * Kit for the map's animals: blocky models made of boxes on a few bones,
@@ -55,6 +56,30 @@ interface Bone {
   name: string;
   parent: number;
   pivot: V3;
+}
+
+/**
+ * Animals smaller on screen than this are hidden (December 2026, for the phones): their model's longest side at
+ * rest (`Model.size`, every variant's boxes: a stag's antlers, the birds' spread wings) times their scale, in the
+ * camera's pixels (graphics.ts `pixelSize`: its field of view over the picture's height). Each part keeps its own
+ * limit in metres too, the nearer of the two wins: a phone's coarse picture hides an animal sooner, a 5K Mac keeps
+ * it where it was. In the phone's portrait overview a macaque is under a pixel past ≈ 160 m; the animals there cost
+ * ≈ 46 k triangles for ≈ 20 pixels. And a flock draws its animals only up to the last one shown (`Flock.flush`):
+ * a hidden animal is folded to a point, but its triangles were sent all the same.
+ */
+export const ANIMAL_PX = 1.5;
+/** …and shown again once it is this share bigger (no flicker on the line while the camera sways). */
+const ANIMAL_HOLD = 1.1;
+/** The rule on (`animalpx=0` in the URL, or the Dev panel, live: the limits in metres only, every animal drawn, as before). */
+export const ANIMALS_BY_PX = { on: devPick('animalpx') !== '0' };
+devLive('animals', 'Animals: hidden under 1.5 px, flocks drawn to the last shown', ANIMALS_BY_PX);
+
+/**
+ * How far (m) an animal `size` m long is drawn: where it spans {@link ANIMAL_PX} pixels, one pixel being `pixel` m
+ * a metre away (graphics.ts `pixelSize`); a little further while it is `shown`. Infinity with the rule off.
+ */
+export function animalReach(size: number, pixel: number, shown: boolean): number {
+  return ANIMALS_BY_PX.on && pixel > 0 ? size / (ANIMAL_PX * (shown ? 1 : ANIMAL_HOLD) * pixel) : Infinity;
 }
 
 /** All variants. */
@@ -126,6 +151,26 @@ export class Model {
     const i = this.bones.findIndex((b) => b.name === name);
     if (i < 0) throw new Error(`fauna model: no bone "${name}"`);
     return i;
+  }
+
+  /** Its longest side at rest (model units: metres at scale 1), every variant's boxes together. */
+  get size(): number {
+    const p = this.pos;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    let z1 = -Infinity;
+    for (let v = 0; v < p.length; v += 3) {
+      x0 = Math.min(x0, p[v]);
+      x1 = Math.max(x1, p[v]);
+      y0 = Math.min(y0, p[v + 1]);
+      y1 = Math.max(y1, p[v + 1]);
+      z0 = Math.min(z0, p[v + 2]);
+      z1 = Math.max(z1, p[v + 2]);
+    }
+    return p.length ? Math.max(x1 - x0, y1 - y0, z1 - z0) : 0;
   }
 
   /** Chain depth of the deepest bone (the shader walks this many steps). */
@@ -364,11 +409,28 @@ function speciesMaterials(sp: Species, u: KitUniforms): { material: MeshStandard
  * through `place` (root) and `set` / `gait` (eased channels). Everything is
  * written only when it changes; `flush` flags the buffers once a frame.
  */
+export interface FlockOptions {
+  /**
+   * The animals shown packed to the front of the mesh's buffers (with {@link ANIMALS_BY_PX} on): only those are
+   * drawn, wherever they stand in the flock. Only for a flock whose buffers nobody writes or reads directly (the
+   * ridden buffalo, the elephants' book entry, the people's and his own cattle, the dog do): their places in the
+   * buffers are not their numbers then.
+   */
+  pack?: boolean;
+}
+
 export class Flock {
   readonly mesh: InstancedMesh;
   readonly count: number;
+  /** An animal's longest side at scale 1 (m: `Model.size`), for {@link animalReach}. */
+  readonly size: number;
   /** Channel buffers: (from, to, start, extra) per animal. */
   private readonly ch: Float32Array[];
+  /** Each animal's root matrix (packed: its own copy; else the mesh's buffer). */
+  private readonly root: Float32Array;
+  /** Packed: each animal's place in the buffers (−1: not there), and whether every animal was there (the rule off). */
+  private readonly slot: Int32Array | null;
+  private packedAll = false;
   private readonly attrs: InstancedBufferAttribute[];
   private readonly ease: number[];
   private readonly shown: Uint8Array;
@@ -383,14 +445,17 @@ export class Flock {
   constructor(
     readonly species: Species,
     count: number,
+    opts: FlockOptions = {},
   ) {
     this.count = count;
+    this.size = species.model.size;
     const geo = species.model.geometry();
     this.ch = [];
     this.attrs = [];
+    this.slot = opts.pack ? new Int32Array(count).fill(-2) : null;
     for (let c = 0; c < 5; c++) {
       const a = new Float32Array(count * 4);
-      const attr = new InstancedBufferAttribute(a, 4);
+      const attr = new InstancedBufferAttribute(this.slot ? new Float32Array(count * 4) : a, 4);
       attr.setUsage(DynamicDrawUsage);
       geo.setAttribute(`aFaunaCh${c}`, attr);
       this.ch.push(a);
@@ -421,7 +486,8 @@ export class Flock {
     if (mesh.castShadow) mesh.customDepthMaterial = depth;
     this.mesh = mesh;
     this.shown = new Uint8Array(count);
-    const m = mesh.instanceMatrix.array as Float32Array;
+    this.root = this.slot ? new Float32Array(count * 16) : (mesh.instanceMatrix.array as Float32Array);
+    const m = this.root;
     m.fill(0);
     for (let i = 0; i < count; i++) {
       m[i * 16 + 15] = 1;
@@ -441,7 +507,7 @@ export class Flock {
 
   /** Put animal `i` on the map: feet at (x, y, z), heading `yaw` (0 = +z, turning to +x), size. */
   place(i: number, x: number, y: number, z: number, yaw: number, scale: number): void {
-    const m = this.mesh.instanceMatrix.array as Float32Array;
+    const m = this.root;
     const o = i * 16;
     const c = Math.fround(Math.cos(yaw) * scale);
     const s = Math.fround(Math.sin(yaw) * scale);
@@ -465,7 +531,7 @@ export class Flock {
   hide(i: number): void {
     if (!this.shown[i]) return;
     this.shown[i] = 0;
-    const m = this.mesh.instanceMatrix.array as Float32Array;
+    const m = this.root;
     const o = i * 16;
     m[o] = m[o + 2] = m[o + 5] = m[o + 8] = m[o + 10] = 0;
     this.dirtyRoot = true;
@@ -550,21 +616,53 @@ export class Flock {
       this.dirtyCh = 0b11111;
     }
     this.uniforms.uFaunaTime.value = t - this.base;
-    if (this.dirtyRoot) {
-      this.mesh.instanceMatrix.needsUpdate = true;
-      this.bound();
+    if (this.dirtyRoot) this.bound();
+    // (drawn up to the last animal shown: the rest are folded to a point, their triangles sent for nothing)
+    let last = this.count - 1;
+    while (last >= 0 && this.shown[last] !== 1) last--;
+    this.mesh.visible = last >= 0;
+    if (this.slot) this.pack();
+    else {
+      if (this.dirtyRoot) this.mesh.instanceMatrix.needsUpdate = true;
+      for (let c = 0; c < 5; c++) if (this.dirtyCh & (1 << c)) this.attrs[c].needsUpdate = true;
+      this.mesh.count = ANIMALS_BY_PX.on ? last + 1 : this.count;
     }
-    for (let c = 0; c < 5; c++) if (this.dirtyCh & (1 << c)) this.attrs[c].needsUpdate = true;
     this.dirtyRoot = false;
     this.dirtyCh = 0;
-    let any = false;
-    for (let i = 0; i < this.count && !any; i++) any = this.shown[i] === 1;
-    this.mesh.visible = any;
+  }
+
+  /** Packed: the animals shown (all of them with the rule off) to the front of the buffers, in order; what changed sent. */
+  private pack(): void {
+    const slot = this.slot!;
+    const all = !ANIMALS_BY_PX.on;
+    let n = 0;
+    let moved = all !== this.packedAll;
+    for (let i = 0; i < this.count; i++) {
+      const k = all || this.shown[i] === 1 ? n++ : -1;
+      if (slot[i] !== k) {
+        slot[i] = k;
+        moved = true;
+      }
+    }
+    this.packedAll = all;
+    if (moved || this.dirtyRoot) {
+      const g = this.mesh.instanceMatrix.array as Float32Array;
+      for (let i = 0; i < this.count; i++) if (slot[i] >= 0) g.set(this.root.subarray(i * 16, i * 16 + 16), slot[i] * 16);
+      this.mesh.instanceMatrix.needsUpdate = true;
+    }
+    for (let c = 0; c < 5; c++) {
+      if (!moved && !(this.dirtyCh & (1 << c))) continue;
+      const g = this.attrs[c].array as Float32Array;
+      const a = this.ch[c];
+      for (let i = 0; i < this.count; i++) if (slot[i] >= 0) g.set(a.subarray(i * 4, i * 4 + 4), slot[i] * 4);
+      this.attrs[c].needsUpdate = true;
+    }
+    this.mesh.count = n;
   }
 
   /** The sphere three culls the mesh on: round every animal shown, as far as each one's pose can reach (none shown: everywhere, so a mesh shown anyway, e.g. to compile its shaders, is drawn). */
   private bound(): void {
-    const m = this.mesh.instanceMatrix.array as Float32Array;
+    const m = this.root;
     const s = this.mesh.boundingSphere!;
     _box.makeEmpty();
     let big = 0;

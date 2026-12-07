@@ -1,7 +1,7 @@
 import { hash3, mulberry32 } from '../../voxel/random';
 import { PLACES } from '../layout';
 import { KIND, LIFT } from '../road/line';
-import { CH, type Flock } from './_kit';
+import { animalReach, CH, type Flock } from './_kit';
 import type { Walker } from './_landBrain';
 import type { Survey } from './_landPlaces';
 
@@ -212,7 +212,7 @@ export class Crossing {
    * `ex` the explorer's feet (null: none); `night` 0‥1 and `shelter` (a storm, 0‥1):
    * they huddle; `cam` the camera (far: hidden); `people` on the road (they wait for them to pass).
    */
-  step(dt: number, now: number, ex: Walker | null, night: number, shelter: number, want: boolean, count: number, cam: { x: number; y: number; z: number }, people: readonly { x: number; z: number }[] = []): void {
+  step(dt: number, now: number, ex: Walker | null, night: number, shelter: number, want: boolean, count: number, cam: { x: number; y: number; z: number }, people: readonly { x: number; z: number }[] = [], pixel = 0): void {
     const s = this.site;
     const r = this.rnd;
     this.event = null;
@@ -345,10 +345,10 @@ export class Crossing {
       fl.set(m.i, CH.head, look.head, now);
       fl.set(m.i, CH.act, look.act, now);
       fl.set(m.i, CH.turn, Math.round(turn * 10) / 10, now);
-      if (len3(m.x - cam.x, m.y - cam.y, m.z - cam.z) < FAR * Math.sqrt(m.scale)) fl.place(m.i, m.x, m.y, m.z, m.yaw, m.scale);
+      if (len3(m.x - cam.x, m.y - cam.y, m.z - cam.z) < Math.min(FAR * Math.sqrt(m.scale), animalReach(fl.size * m.scale, pixel, fl.isShown(m.i)))) fl.place(m.i, m.x, m.y, m.z, m.yaw, m.scale);
       else fl.hide(m.i);
     }
-    this.ride(dt, now, cam);
+    this.ride(dt, now, cam, pixel);
   }
 
   /** Towards (tx, tz) at `speed`; false once there. */
@@ -366,7 +366,7 @@ export class Crossing {
   }
 
   /** The baby on its mother's back (beside her while she sits). */
-  private ride(dt: number, now: number, cam: { x: number; y: number; z: number }): void {
+  private ride(dt: number, now: number, cam: { x: number; y: number; z: number }, pixel: number): void {
     const m = this.mother;
     const b = this.baby;
     const fl = this.flock;
@@ -386,7 +386,7 @@ export class Crossing {
     fl.gait(b.i, 0, 2, now);
     fl.set(b.i, CH.rest, sitting ? 1 : 0, now);
     fl.set(b.i, CH.head, sitting ? fl.target(m.i, CH.head) : 0.2, now);
-    if (len3(b.x - cam.x, b.z - cam.z, b.y - cam.y) < FAR * 0.6) fl.place(b.i, b.x, b.y, b.z, b.yaw, 0.42);
+    if (len3(b.x - cam.x, b.z - cam.z, b.y - cam.y) < Math.min(FAR * 0.6, animalReach(fl.size * 0.42, pixel, fl.isShown(b.i)))) fl.place(b.i, b.x, b.y, b.z, b.yaw, 0.42);
     else fl.hide(b.i);
   }
 }

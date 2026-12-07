@@ -15,6 +15,8 @@ import {
   type PerspectiveCamera,
 } from 'three';
 import { eventsNow } from '../events';
+import { pixelSize } from '../graphics';
+import { animalReach } from './_kit';
 import type { AnimalCallKind, MapFrame } from '../types';
 import { len3 } from './_len';
 
@@ -132,6 +134,26 @@ export class Shape {
     return this;
   }
 
+  /** Its longest side at rest (m at scale 1). */
+  get size(): number {
+    const p = this.pos;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    let z1 = -Infinity;
+    for (let v = 0; v < p.length; v += 3) {
+      x0 = Math.min(x0, p[v]);
+      x1 = Math.max(x1, p[v]);
+      y0 = Math.min(y0, p[v + 1]);
+      y1 = Math.max(y1, p[v + 1]);
+      z0 = Math.min(z0, p[v + 2]);
+      z1 = Math.max(z1, p[v + 2]);
+    }
+    return p.length ? Math.max(x1 - x0, y1 - y0, z1 - z0) : 0;
+  }
+
   /** The same box on both sides (x mirrored); `joint` (if a left one) and its pivot mirror too. */
   pair(b: BoxSpec): this {
     this.box(b);
@@ -175,11 +197,14 @@ export class Herd {
   readonly material: MeshStandardMaterial;
   readonly max: number;
   count = 0;
+  /** Each kind's longest side at rest (m at scale 1, by its `kind`): for the view's pixel limit (`View.sees`). */
+  readonly sizes: number[] = [];
   private readonly buffer: InstancedInterleavedBuffer;
 
   constructor(name: string, shapes: Shape[], material: MeshStandardMaterial, max: number) {
     this.max = max;
     this.material = material;
+    for (const s of shapes) this.sizes[s.kind] = Math.max(this.sizes[s.kind] ?? 0, s.size);
     const g = new InstancedBufferGeometry();
     const cat = (key: 'pos' | 'nor' | 'col' | 'rig' | 'part') => shapes.flatMap((s) => s[key]);
     g.setAttribute('position', new Float32BufferAttribute(cat('pos'), 3));
@@ -323,6 +348,8 @@ const RIG_MAIN = /* glsl */ `
 /** What the camera sees this frame: a frustum and a distance test for animals. */
 export class View {
   readonly cam = new Vector3();
+  /** One pixel's size (m) a metre away (graphics.ts `pixelSize`). */
+  pixel = 0;
   private readonly frustum = new Frustum();
   private readonly m = new Matrix4();
   private readonly s = new Sphere();
@@ -331,6 +358,7 @@ export class View {
     this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.m);
     this.cam.setFromMatrixPosition(camera.matrixWorld);
+    this.pixel = pixelSize(camera);
   }
 
   /** Distance from the camera (m). */
@@ -338,9 +366,11 @@ export class View {
     return len3(x - this.cam.x, y - this.cam.y, z - this.cam.z);
   }
 
-  /** In view: a sphere of radius r at (x, y, z) within `far` m. */
-  sees(x: number, y: number, z: number, r: number, far: number): boolean {
-    if (this.dist(x, y, z) > far + r) return false;
+  /** In view: a sphere of radius r at (x, y, z) within `far` m, and an animal `size` m long (0: any) at least a pixel and a half across (_kit.ts `animalReach`). */
+  sees(x: number, y: number, z: number, r: number, far: number, size = 0): boolean {
+    const d = this.dist(x, y, z);
+    if (d > far + r) return false;
+    if (size > 0 && d > animalReach(size, this.pixel, true)) return false;
     this.s.center.set(x, y, z);
     this.s.radius = r;
     return this.frustum.intersectsSphere(this.s);

@@ -286,7 +286,7 @@ export function buildWaders(field: HeightField, extra: LakeBirds | null = null):
 
         if (rings && t - b.splashT < 2 && view.dist(b.splashAt[0], b.splashAt[1], b.splashAt[2]) < 120)
           rings.add(b.splashAt[0], b.splashAt[1], b.splashAt[2], b.splashT, 0.9, 0.55, 2, 0.6);
-        if (!view.sees(x, y + 0.6, z, 1.2, FAR)) continue;
+        if (!view.sees(x, y + 0.6, z, 1.2, FAR, herd.sizes[b.kind] * b.size)) continue;
         const o = herd.add(x, y, z, b.size, yaw, pitch, 0, b.kind);
         if (o < 0) continue;
         const a = herd.data;

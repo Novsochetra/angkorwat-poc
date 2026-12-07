@@ -1,5 +1,5 @@
 import { mulberry32 } from '../../voxel/random';
-import { CH, Model, type Flock, type Species } from './_kit';
+import { animalReach, CH, Model, type Flock, type Species } from './_kit';
 import type { Walker } from './_landBrain';
 import { canopyTop, type Canopy, type Crown, type Spot } from './_jungleSurvey';
 import { len2, len3 } from './_len';
@@ -482,9 +482,10 @@ export class Family {
   }
 
   /** Put every ape on the map (or hide it, `far` m from the camera). */
-  show(cx: number, cy: number, cz: number, far: number): void {
+  show(cx: number, cy: number, cz: number, far: number, pixel = 0): void {
     for (const a of this.apes) {
-      if (len3(a.x - cx, a.y - cy, a.z - cz) < far) this.flock.place(a.i, a.x, a.y, a.z, a.yaw, a.scale);
+      // (and no further than where it is a pixel and a half across: _kit.ts `animalReach`)
+      if (len3(a.x - cx, a.y - cy, a.z - cz) < Math.min(far, animalReach(this.flock.size * a.scale, pixel, this.flock.isShown(a.i)))) this.flock.place(a.i, a.x, a.y, a.z, a.yaw, a.scale);
       else this.flock.hide(a.i);
     }
   }

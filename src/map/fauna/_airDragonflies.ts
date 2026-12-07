@@ -124,7 +124,7 @@ export function buildDragonflies(field: HeightField): Dragonflies {
           yaw = Math.atan2(fl.home[0] - fl.prev[0], fl.home[2] - fl.prev[2]);
           if (len2(fl.home[0] - fl.prev[0], fl.home[2] - fl.prev[2]) > 40) show = move;
         }
-        if (!view.sees(q1[0], q1[1], q1[2], 0.3, 45)) return;
+        if (!view.sees(q1[0], q1[1], q1[2], 0.3, 45, herd.sizes[CRITTER.dragonfly] * SIZE * day * show)) return;
         const o = herd.add(q1[0], q1[1], q1[2], SIZE * day * show, yaw, 0.08 * Math.sin(t * 3 + i), 0, CRITTER.dragonfly);
         if (o < 0) return;
         const a = herd.data;

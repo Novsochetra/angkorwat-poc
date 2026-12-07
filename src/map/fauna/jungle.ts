@@ -1,8 +1,9 @@
 import { Group } from 'three';
 import { hash3 } from '../../voxel/random';
+import { pixelSize } from '../graphics';
 import { ROAM_HEIGHT } from '../roam/types';
 import type { AnimalCallKind, MapContext, MapFrame, MapPart, Subject } from '../types';
-import { Flock } from './_kit';
+import { animalReach, Flock } from './_kit';
 import { Agent, Herd, type Habits, type Walker } from './_landBrain';
 import { scatter } from './_landPlaces';
 import { birdShelter, View } from './_waterAirKit';
@@ -50,7 +51,7 @@ import { len2, len3 } from './_len';
 
 /** Animals this near the camera or the explorer think; the others stand still (m). */
 const ACTIVE = 250;
-/** Hidden past this distance from the camera (m). */
+/** Hidden past this distance from the camera (m), or sooner where it is under a pixel and a half (_kit.ts `animalReach`). */
 const FAR = { boar: 200, peafowl: 190, gibbon: 230, hornbill: 900, ibis: 460 };
 /** Calls are heard this far from the listener (m); the gibbons' song and the hornbills carry. */
 const HEAR = 150;
@@ -113,10 +114,13 @@ export function buildJungleFauna(ctx: MapContext): MapPart {
     taken.push(m);
   });
   const count = (kind: Plan['kind']) => plans.filter((p) => p.kind === kind).reduce((a, p) => a + p.members.length, 0);
-  const boar = new Flock(BOAR, Math.max(1, count('boar')));
-  const peafowl = new Flock(PEAFOWL, Math.max(1, count('peafowl')));
+  // (packed: only the animals shown are drawn, _kit.ts)
+  const boar = new Flock(BOAR, Math.max(1, count('boar')), { pack: true });
+  const peafowl = new Flock(PEAFOWL, Math.max(1, count('peafowl')), { pack: true });
   const agents: Agent[] = [];
   const farOf: number[] = [];
+  /** Each one's longest side (m), for the pixel limit. */
+  const sizeOf: number[] = [];
   const planOf = new Map<Herd, Plan>();
   const used = { boar: 0, peafowl: 0 };
   for (const p of plans) {
@@ -127,13 +131,14 @@ export function buildJungleFauna(ctx: MapContext): MapPart {
       fl.setup(i, m.variant, hash3(i, 7, 12), 0.92 + 0.16 * hash3(i, 7, 13));
       agents.push(new Agent(fl, i, m.habits, floor, p.herd, m.x, m.z, m.yaw, m.scale, 5000 + agents.length * 7919));
       farOf.push(FAR[p.kind] * Math.sqrt(m.scale));
+      sizeOf.push(fl.size * m.scale);
     }
   }
 
   // ── Gibbon families in the groves of tall crowns ──
   const families: Family[] = [];
   const grove = groves(cn, 4, 170, []);
-  const gibbons = new Flock(GIBBON, Math.max(1, grove.length * FAMILY_MAX));
+  const gibbons = new Flock(GIBBON, Math.max(1, grove.length * FAMILY_MAX), { pack: true });
   let ape = 0;
   for (const [k, g] of grove.entries()) {
     const crowns = territory(cn, g);
@@ -147,7 +152,7 @@ export function buildJungleFauna(ctx: MapContext): MapPart {
   const SEEN = 5;
   const perches = tallCrowns(cn, 12, 45, SEEN);
   const banks = lowBanks(cn, 4, 110);
-  const birdsFlock = new Flock(BIRDS, BIG_BIRDS_MAX);
+  const birdsFlock = new Flock(BIRDS, BIG_BIRDS_MAX, { pack: true });
   const perchY = (x: number, z: number, y: number) => {
     const top = canopyTop(cn, x, z);
     return Math.abs(top - y) < 1.6 ? top : y;
@@ -170,7 +175,7 @@ export function buildJungleFauna(ctx: MapContext): MapPart {
   for (let i = bird; i < BIG_BIRDS_MAX; i++) birdsFlock.hide(i);
 
   // ── Small life round the explorer ──
-  const small = new SmallLife(new Flock(CRITTERS, SmallLife.count), cn, floor, ctx.shot);
+  const small = new SmallLife(new Flock(CRITTERS, SmallLife.count, { pack: true }), cn, floor, ctx.shot);
 
   const flocks = [boar, peafowl, gibbons, birdsFlock, small.flock];
   object.add(...flocks.map((f) => f.mesh));
@@ -200,6 +205,7 @@ export function buildJungleFauna(ctx: MapContext): MapPart {
   /** One step of every animal's life; `ex` on foot, `exAny` on foot or by boat. */
   const live = (dt: number, f: MapFrame, ex: Walker | null, exAny: Walker | null) => {
     const cam = f.camera.position;
+    const pixel = pixelSize(f.camera);
     // Boar and peafowl.
     for (let a = 0; a < agents.length; a++) {
       const ag = agents[a];
@@ -214,7 +220,7 @@ export function buildJungleFauna(ctx: MapContext): MapPart {
       }
       if (Math.min(dc, de) < ACTIVE) ag.step(dt, now, ex, null, f.night);
       else ag.freeze(now);
-      let show = dc < farOf[a];
+      let show = dc < Math.min(farOf[a], animalReach(sizeOf[a], pixel, ag.flock.isShown(ag.i)));
       if (plan.kind === 'peafowl') {
         // Up into the trees at night (out of sight), down in the morning.
         const r = roosting.has(ag.herd);
@@ -231,11 +237,11 @@ export function buildJungleFauna(ctx: MapContext): MapPart {
       const de = ex ? len2(fam.x - ex.x, fam.z - ex.z) : Infinity;
       if (Math.min(dc, de) < ACTIVE) fam.step(dt, now, ex, f.night, f.clock);
       else fam.freeze(now);
-      fam.show(cam.x, cam.y, cam.z, FAR.gibbon);
+      fam.show(cam.x, cam.y, cam.z, FAR.gibbon, pixel);
     }
     // Big birds (always: a few, and they are seen from far).
     birds.step(dt, now, exAny, f.night, f.roam === 'overview', birdShelter(f));
-    birds.show(cam.x, cam.y, cam.z, (b) => (b.kind === BIRD.hornbill ? FAR.hornbill : FAR.ibis));
+    birds.show(cam.x, cam.y, cam.z, (b) => Math.min(b.kind === BIRD.hornbill ? FAR.hornbill : FAR.ibis, animalReach(birdsFlock.size * b.scale, pixel, birdsFlock.isShown(b.i))));
     // Small life round the explorer (by day, on foot).
     const m = f.camera.matrixWorld.elements;
     small.now = now;

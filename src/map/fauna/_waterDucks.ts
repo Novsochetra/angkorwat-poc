@@ -283,7 +283,7 @@ export function buildDucks(field: HeightField, extra: LakeBirds | null = null): 
         const ripples = rings && view.dist(p.x, level, p.z) < 90;
         for (const d of fa.ducks) {
           place(fa, d, along, fa.shift, p);
-          if (!view.sees(p.x, level, p.z, 1, FAR)) continue;
+          if (!view.sees(p.x, level, p.z, 1, FAR, herd.sizes[d.kind] * d.size)) continue;
           // Heading: where it will be a moment later.
           place(fa, d, along + 0.3, fa.shift + fa.shiftV, q);
           const yaw = Math.atan2(q.x - p.x, q.z - p.z);

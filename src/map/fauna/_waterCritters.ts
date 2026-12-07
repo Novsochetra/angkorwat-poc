@@ -192,7 +192,7 @@ export function buildWaterCritters(field: HeightField): WaterCritters {
         if (tau >= JUMP || close > 140) return;
         const u = tau / JUMP;
         const y = s.level - 0.12 + s.h * 4 * u * (1 - u);
-        if (!view.sees(s.x, y, s.z, 1, 140)) return;
+        if (!view.sees(s.x, y, s.z, 1, 140, herd.sizes[CRITTER.fish] * FISH_SIZE)) return;
         // Nose along the arc; a flick of the tail.
         const slope = (s.h * 4 * (1 - 2 * u)) / s.len;
         const o = herd.add(x0 + (x1 - x0) * u, y, z0 + (z1 - z0) * u, FISH_SIZE, Math.atan2(s.dx, s.dz), -Math.atan(slope), 0.3 * Math.sin(j * 1.7), CRITTER.fish);
@@ -245,7 +245,7 @@ export function buildWaterCritters(field: HeightField): WaterCritters {
             call(f, 'frog', fr.x, fr.y, fr.z, 0.4 + 0.3 * hash3(i, k, 5, 75));
           }
         }
-        if (!view.sees(x, y, z, 0.5, 40)) return;
+        if (!view.sees(x, y, z, 0.5, 40, herd.sizes[CRITTER.frog] * FROG_SIZE * dark)) return;
         const o = herd.add(x, y, z, FROG_SIZE * dark, fr.yaw, pitch, 0, CRITTER.frog);
         if (o < 0) return;
         herd.data[o + 14] = throat;

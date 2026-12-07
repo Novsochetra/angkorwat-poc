@@ -1,10 +1,11 @@
 import { Group } from 'three';
 import { hash3 } from '../../voxel/random';
 import { EVENT_LIVE, EVENT_SPOTS, eventsNow, type EventState } from '../events';
+import { pixelSize } from '../graphics';
 import { PLACES } from '../layout';
 import { ROAM_HEIGHT } from '../roam/types';
 import type { AnimalCallKind, MapContext, MapFrame, MapPart, Subject, SubjectKind } from '../types';
-import { CH, Flock, type Species } from './_kit';
+import { animalReach, CH, Flock, type Species } from './_kit';
 import { Agent, Herd, type Ground, type Habits, type Walker } from './_landBrain';
 import { BUFFALO, BUFFALO_HABITS, BUFFALO_RIDE, BUFFALO_SIZE, drawRidden } from './_landBuffalo';
 import { DEER, MUNTJAC_HABITS, SAMBAR_HABITS } from './_landDeer';
@@ -48,7 +49,9 @@ import { COW_SIDE, Trek, type Passer, type TrekWorld } from './_landTrek';
  * cast shadows) and one for the bath's splashes (6), posed in the vertex shader from eased channels, so the CPU
  * only runs the state machines of the animals within `ACTIVE` m of the camera
  * or the explorer, and writes a buffer only when something changed. Animals
- * too far to be more than a pixel or two are hidden.
+ * too far to be more than a pixel or two are hidden (`FAR`, and under 1.5 px:
+ * _kit.ts `animalReach`); a flock draws only its animals shown (packed: not the
+ * buffalo's, ridden, nor the elephants', read for the book).
  *
  * `?fauna=lineup`: every species in every pose in a row on the valley road
  * (checking the models). `?event=elephantBath|monkeyCrossing` (events.ts):
@@ -57,7 +60,7 @@ import { COW_SIDE, Trek, type Passer, type TrekWorld } from './_landTrek';
 
 /** Animals this near the camera or the explorer think; the others stand still (m). */
 const ACTIVE = 250;
-/** Hidden past this distance from the camera (m, for a 1 m animal: scaled by size). */
+/** Hidden past this distance from the camera (m, for a 1 m animal: scaled by size), or sooner where it is under a pixel and a half (_kit.ts `animalReach`). */
 const FAR: Record<string, number> = { macaque: 190, junglefowl: 140, deer: 330, buffalo: 380, elephant: 1000 };
 /** Calls are heard this far from the listener (m). */
 const HEAR = 150;
@@ -218,7 +221,8 @@ export function buildLandFauna(ctx: MapContext): MapPart {
   if (crossSite) counts.set(MACAQUE, (counts.get(MACAQUE) ?? 0) + Crossing.SIZE);
   const flocks = new Map<Species, Flock>();
   for (const [sp, n] of counts) {
-    const fl = new Flock(sp, n);
+    // (packed: only the animals shown are drawn; not the ridden buffalo's flock nor the elephants', whose buffers are written and read directly)
+    const fl = new Flock(sp, n, { pack: sp !== BUFFALO && sp !== ELEPHANT });
     flocks.set(sp, fl);
     object.add(fl.mesh);
   }
@@ -230,6 +234,8 @@ export function buildLandFauna(ctx: MapContext): MapPart {
   };
   const agents: Agent[] = [];
   const far: number[] = [];
+  /** Each animal's longest side (m), for the pixel limit. */
+  const size: number[] = [];
   for (const p of plans) {
     const fl = flocks.get(p.sp)!;
     p.members.forEach((m, k) => {
@@ -237,6 +243,7 @@ export function buildLandFauna(ctx: MapContext): MapPart {
       fl.setup(i, m.variant, hash3(i, k, 12), 0.92 + 0.16 * hash3(i, k, 13));
       agents.push(new Agent(fl, i, p.habits, p.ground, p.herd, m.x, m.z, m.yaw, m.scale, 1000 + agents.length * 7919));
       far.push(FAR[p.sp.name] * Math.sqrt(m.scale));
+      size.push(fl.size * m.scale);
     });
   }
   // Babies: on a mother in the bigger troops.
@@ -297,6 +304,7 @@ export function buildLandFauna(ctx: MapContext): MapPart {
     const shelter = ev?.shelter ?? 0;
     // (in a storm the monkeys and the junglefowl huddle as they do at night)
     const huddle = Math.max(f.night, shelter);
+    const pixel = pixelSize(f.camera);
     for (let a = 0; a < agents.length; a++) {
       const ag = agents[a];
       // (the thief: the add-on drives it meanwhile)
@@ -324,19 +332,19 @@ export function buildLandFauna(ctx: MapContext): MapPart {
       // (buffaloes let him come up calmly: he may ride one)
       if (Math.min(dc, de) < ACTIVE) ag.step(dt, now, sp === BUFFALO && BUFFALO_RIDE.calm ? null : ex, big, sp === MACAQUE || sp === FOWL ? huddle : f.night);
       else ag.freeze(now);
-      if (dc < far[a]) ag.flock.place(ag.i, ag.x, ag.y, ag.z, ag.yaw, ag.scale);
+      if (dc < Math.min(far[a], animalReach(size[a], pixel, ag.flock.isShown(ag.i)))) ag.flock.place(ag.i, ag.x, ag.y, ag.z, ag.yaw, ag.scale);
       else ag.flock.hide(ag.i);
     }
-    for (const r of riders) ride(r, dt, now, cam.x, cam.y, cam.z);
+    for (const r of riders) ride(r, dt, now, cam.x, cam.y, cam.z, pixel);
     if (trek) {
       world.bath = ev?.on.elephantBath ?? false;
       world.bathCount = ev?.count.elephantBath ?? 0;
       world.storm = shelter;
       trek.step(dt, now, ex, f.night, world);
     }
-    crossing?.step(dt, now, ex, f.night, shelter, ev?.on.monkeyCrossing ?? false, ev?.count.monkeyCrossing ?? 0, cam, people);
+    crossing?.step(dt, now, ex, f.night, shelter, ev?.on.monkeyCrossing ?? false, ev?.count.monkeyCrossing ?? 0, cam, people, pixel);
   };
-  const ride = (r: Rider, dt: number, t: number, cx: number, cy: number, cz: number) => {
+  const ride = (r: Rider, dt: number, t: number, cx: number, cy: number, cz: number, pixel: number) => {
     const m = r.mother;
     const fl = flocks.get(MACAQUE)!;
     if (!m.flock.isShown(m.i)) return fl.hide(r.i);
@@ -359,7 +367,7 @@ export function buildLandFauna(ctx: MapContext): MapPart {
     const dx = r.x - cx;
     const dy = r.y - cy;
     const dz = r.z - cz;
-    if (Math.sqrt(dx * dx + dz * dz + dy * dy) < FAR.macaque * 0.6) fl.place(r.i, r.x, r.y, r.z, r.yaw, 0.42);
+    if (Math.sqrt(dx * dx + dz * dz + dy * dy) < Math.min(FAR.macaque * 0.6, animalReach(fl.size * 0.42, pixel, fl.isShown(r.i)))) fl.place(r.i, r.x, r.y, r.z, r.yaw, 0.42);
     else fl.hide(r.i);
   };
   /** Sounds: bolting animals, and now and then a call (not in shots). */
