@@ -183,6 +183,13 @@ checks, which file does what) is `docs/map-work/BRIEF.md`. Target look:
   `shadowview=0|1`; the haze's point per pixel, `fogview=1`, is off everywhere: it cost with the shadow's), a phone on
   low has 2 point lamp slots and the spot (`sky/lampSlots.ts`, `lampslots=`) and a 1024² shadow map
   (`shadowmap=<px>`); every device's shadow maps hold only depth (graphics.ts `leanShadowMaps`, `shadowdepth=0|1`).
+  What is drawn (December 2026, each a live Dev switch and `<name>=0` in the address; BRIEF.md "Small far things"):
+  the overview's view camera draws copies holding only the blocks its frustum can see as the camera sways
+  (`src/map/overviewSeen.ts`, `ovseen=0|hidden`; shadows, maps and picks keep the whole meshes); a voxel mesh is
+  also tested on the box round its blocks (`shortView.ts` `BOX_CUT`, `boxcut`); people's things and animals under
+  1.5 px or out of view are not drawn (`thingscull`, `animalpx`), the glider ramps spot by spot (`rampcull`), the
+  jungle sites' built blocks leave the overview at rest (`canopyhide`); the floating village's still blocks are
+  24 pieces, each culled on its box (`village/index.ts` `stillInPieces`, `villagepieces=0`).
 - The Dev panel on the live site (`?dev=1` once: kept in this browser, localStorage `angkor-dev`; `?dev=0` off;
   `src/map/devFlag.ts`, `src/map/devPanel.ts`, loaded only when on): a "DEV" button on the left opens it. Now: each
   map part shown or hidden, "Only land + water", the sun's shadows, the freeze box. After a reload (kept): shadow
@@ -574,13 +581,14 @@ guide, with every add-on's keys and URL values for shots, is
   (`sky/_equinox.ts`).
 - Shaders of people and animals stay quick to compile on slow drivers: tables
   and one call site, never chains of `if` (commit b250279).
-- The roaming explorer on low is drawn from a few batches, a draw per block family
-  (`src/map/heroBatch.ts`; `herobatch=0` mesh by mesh): his meshes are kept out of
+- The explorer on low is drawn from a few batches, a draw per block family, roaming and on his
+  ledge in the overview (`src/map/heroBatch.ts`; `herobatch=0` mesh by mesh, `herobatchover=0` only roaming): his meshes are kept out of
   the frame's picture by the part hook `beforeRender` / `afterRender`; a new mesh of
   his that is transparent, unlit or drawn its own way stays out of the batch.
 - Matrices: each frame only what moved gets new matrices (`src/map/matrices.ts`),
   and the parts in main.ts `FROZEN` (the land, trees, floating village, road,
-  Kulen, the terrace, the river gate) are left out of the pass unless their root
+  Kulen, the terrace, the river gate, the hamlets, the jungle, the sanctuary, the overlook, the shrine;
+  `freezemore=0` the old list) are left out of the pass unless their root
   moves or something is added under them. Code that moves an object inside one of
   those parts calls `thawMatrices(obj)` (or the part leaves `FROZEN`);
   `matrixcheck=1` names any object whose matrix is behind three's.
