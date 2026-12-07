@@ -14,7 +14,8 @@ import { OVERVIEW } from '../layout';
  * rises over the line of sight of every column in front of it. Trees and
  * temples, which hide more, are left out, so it only ever says too much is
  * seen; and it is grown by two cells all round (bevels, blocks reaching into
- * their neighbours, the camera's sway).
+ * their neighbours, the camera's sway). (Block by block, for the view only, the
+ * overview leaves out more: overviewSeen.ts.)
  */
 export function overviewSeen(f: HeightField): Uint8Array {
   const hit0 = seenOf.get(f);
