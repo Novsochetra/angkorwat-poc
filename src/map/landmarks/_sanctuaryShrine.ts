@@ -199,6 +199,8 @@ export class AltarGlow {
       const sway = Math.sin(f.t * 0.8 + phase * 9 + seed) * 0.08 + Math.sin(f.t * 2.1 + phase * 5) * 0.025;
       s.position.set(from.x + sway * a + w * 0.6 * a * a, from.y + 0.02 + 1.4 * a, from.z + Math.cos(f.t * 0.6 + phase * 7) * 0.05 * a);
       s.scale.setScalar(0.04 + 0.34 * a);
+      // (its own matrices now: the temple's part is left out of the frame's matrix pass, main.ts `FROZEN`)
+      s.updateMatrixWorld();
       m.opacity = 0.42 * Math.min(1, a / 0.1) * (1 - a) * (1 - a);
       m.color.setRGB(0.78 - 0.62 * n, 0.76 - 0.62 * n, 0.74 - 0.6 * n);
     }

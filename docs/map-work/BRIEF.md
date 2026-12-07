@@ -1210,10 +1210,11 @@ meets the landing:
   half the stalls packed up by the afternoon (tarps rolled, parasols
   folded), the grill from noon into the evening, the noodle stall lit till
   late (≈ 0.46). What changes is shown and hidden by the market's toggles:
-  its boxes are instances of the village's own meshes (one per family: the
-  market adds no voxel draw), folded away or put back only when the clock
-  has moved (`followMarket`); all soft families, so the walk map never keeps
-  what has gone. Its lamps are the village's glows made switchable
+  its boxes are instances of a mesh a family of their own (the market's
+  boxes that never change are in the village's still pieces: "The floating
+  village in pieces" under Performance), folded away or put back only when
+  the clock has moved (`followMarket`); all soft families, so the walk map
+  never keeps what has gone. Its lamps are the village's glows made switchable
   (`VillageLights.switchable`, groups `fv:dawn`, `fv:noodle`, `fv:grill`).
 - **Shops** (src/map/shop.ts, registered by `_fvMarket.ts`): `village-fruit`
   (green mango with chili salt 2 000 ៛, bananas 1 500, rambutans 3 000),
@@ -3591,11 +3592,20 @@ come with extra work every second or so. What changed:
   whoever calls it), its parent is the same and its parent's world matrix was
   not made again since (a count on each world matrix: three's
   `updateWorldMatrix` makes one without its children's, as the krama's swing
-  does to its joints). Seven parts that never move after their build (the
-  land, trees, floating village, road, Kulen, the terrace, the river gate:
-  ≈ 1,800 objects) are left out of the walk unless their root moves or
-  something is added under them (a full walk every 30 passes as a safety
-  net). The pass, warm: 0.86–0.89 → 0.30–0.47 ms on the cloud CPU. Two
+  does to its joints). Parts that never move after their build (the land,
+  trees, floating village, road, Kulen, the terrace, the river gate; since
+  December 2026 also the hamlets, the jungle sites and the sanctuary,
+  overlook and shrine: ≈ 2,400 of ≈ 3,400 objects) are left out of the walk
+  unless their root moves or something is added under them (a full walk
+  every 30 passes as a safety net). What moves in one says so: his house's
+  doors and mosquito net call `thawMatrices` as they swing (hamlet/_home.ts),
+  and the incense puffs over the three temples' altars, which move every
+  frame, make their own matrices (landmarks/_sanctuaryShrine.ts `AltarGlow`:
+  a thaw would walk the temple every frame); the zip line hangs from the
+  scene, not the jungle. The pass, warm: 0.86–0.89 → 0.30–0.47 ms on the
+  cloud CPU; with the five more, the objects walked a frame 1,946 → 1,007
+  in the phone's overview, the pass 0.39 → 0.18 ms on an M1 Max
+  (`freezemore=0`, or the Dev panel, walks those five as before). Two
   holes in the first versions were found by checks, not by eye: a stale
   matrix on the ledge explorer (a screenshot pixel diff: a few pixels of his
   hat) and the krama's pieces lagging their joints (`matrixcheck=1`, which
@@ -3635,6 +3645,14 @@ come with extra work every second or so. What changed:
   apply to one draw), 101 → 151 k when the camera is pushed in close and he
   keeps his rounding. Batched against mesh by mesh: 0.15 % of a walk's pixels
   differ at all, 8 by more than 8 levels (float rounding at block edges).
+  Since December 2026 on his ledge in the overview too (`herobatchover=0`,
+  or the Dev panel's switch, draws him there mesh by mesh): his meshes are
+  taken off the picture's layer 0 only, so the still shadow map drawn inside
+  the picture (and the parts dealt onto their layers right then:
+  graphics.ts `dealStillParts`) still has his own blocks; the batch is
+  culled on the sphere round his meshes. Phone overview 511 → 477 draws
+  (his 51 → 17), his triangles 0.04 → 0.06 M; 0.01 % of its pixels differ,
+  his shadow the same through a dusk of still redraws.
 - **Short view** (the Graphics page's switch, off by default; shortView.ts,
   `shortview=1`): on the ground while roaming (walking, riding, the boat) the
   haze is clear to 70 m and 98.5 % by 260 m, and the camera's far plane is put
@@ -3722,8 +3740,9 @@ come with extra work every second or so. What changed:
   main.ts gives the hamlet part the back-side skipping): it was one mesh a
   family, ≈ 160 m across, all of it drawn from inside it. The market walk
   0.79 → 0.71 M triangles, the same 129 draws, the picture the same pixel for
-  pixel. The market's and the floating village's meshes stay whole (toggles
-  and bobbing rafts hold their blocks by instance index).
+  pixel. The market's toggled goods and the floating village's rafts stay
+  whole (toggles and bobbing hold their blocks by instance index); the
+  floating village's still blocks are in pieces too (below).
 - **What the phone said about 60** (the phone test's reports, `speedtest=watch`:
   the frames' spacing only, no one-pixel reads). A test that waits for the GPU
   each frame leaves it idle between pictures and iOS lowers its clock: the
@@ -3848,6 +3867,23 @@ growth over the tour +102 → +31 MB. What keeps it down:
   a quarter of the canvases and textures (≈ 40 MB less once the village
   pagoda has been seen).
 - **The far chant decoded at 22 kHz** (chants.ts `RATE`): 15 MB, not 34.
+- **The floating village in pieces** (village/index.ts `stillInPieces`,
+  `culledByBox`; `villagepieces=0`, or the Dev panel, builds it as before):
+  one mesh a family (9,384 blocks) was drawn whole wherever any of it was in
+  view. Each family's blocks that never change are now cut into compact
+  pieces (hamlet/_pieces.ts, 24 meshes), each drawn only when the box round
+  its blocks is in view (three tests the sphere; a piece of a row of houses
+  is long and the camera mostly stands among them), all in one voxel group
+  so the covered sides are the same as before; the market's toggled goods
+  stay one mesh a family. The back sides are left out too (main.ts) but
+  only in pieces whose blocks all stand square: 97 % of its wood is turned,
+  each house its own way. Phone walk on the jetty 19 → 28 village draws,
+  0.16 → 0.12 M triangles (≈ 9,400 → 5,100 blocks drawn; in portrait 4,800);
+  the whole village in view from the lake (`cam=-330,40,-60,-320,8,55,55`)
+  41 → 59 draws. Smaller pieces drew fewer blocks for many more draws
+  (150 a piece: 22 draws and 3,960 blocks in the walk, 58 in the far view).
+  On low the same pictures pixel for pixel; on medium a far piece goes plain
+  on its own (graphics.ts `plainFar`: 0.2–0.5 % of pixels, by eye the same).
 
 A new part: nothing made on the way and kept for ever. What is made near a
 place (a sharper level, a picture) is let go when far, or made small on a

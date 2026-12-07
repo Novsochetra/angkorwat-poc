@@ -1,4 +1,4 @@
-import { BufferGeometry, DataTexture, FloatType, FrontSide, Group, InstancedBufferAttribute, InstancedMesh, NearestFilter, Object3D, RGBAFormat, ShaderChunk, type BufferAttribute, type Material, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
+import { BufferGeometry, DataTexture, FloatType, FrontSide, Group, InstancedBufferAttribute, InstancedMesh, NearestFilter, Object3D, RGBAFormat, ShaderChunk, Sphere, type BufferAttribute, type Material, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
 import { getVoxelMaterial, VOXEL_MATERIALS, type VoxelMaterialKey, type VoxelMaterialSpec } from '../voxel/materials';
 import { unitVoxelGeometry } from '../voxel/VoxelMesh';
 
@@ -14,10 +14,11 @@ import { unitVoxelGeometry } from '../voxel/VoxelMesh';
  * own joint), and baking his blocks into world space would change how they
  * are shaded (the block shader seeds each block's grain from its own place).
  *
- * So, on the low level while he roams, his opaque blocks are drawn from a few
- * instanced meshes, one per family and block shape (≈ 15), each block as it
- * is in its own mesh (its matrix, colour, open sides, rounding), plus the row
- * of its mesh in a small float texture of world matrices written each frame
+ * So, on the low level (roaming, and on his ledge in the overview), his
+ * opaque blocks are drawn from a few instanced meshes, one per family and
+ * block shape (≈ 15), each block as it is in its own mesh (its matrix,
+ * colour, open sides, rounding), plus the row of its mesh in a small float
+ * texture of world matrices written each frame
  * ({@link JOINTS}): a variant of the family's material (`VOX_JOINT`, a
  * program of its own, compiled at load with the rest) puts the block through
  * that matrix where three put it through the mesh's. The same picture (the
@@ -25,9 +26,11 @@ import { unitVoxelGeometry } from '../voxel/VoxelMesh';
  * normal matrix does for the uniform scales his joints have), in a third of
  * the draws. His own meshes stay as they are for everything else (picking,
  * the bug report, the walk map, other levels, the ledge's still shadows);
- * they are only kept out of the frame's picture ({@link beforeRender}, layer
- * mask 0, back right after it). Blocks the batch cannot take (transparent,
- * unlit, two-sided, a mesh drawn in its own way) are drawn as before.
+ * they are only kept out of the frame's picture ({@link beforeRender}: off
+ * the picture's layer 0, back on right after it; their still-shadow layers
+ * stay, so on his ledge in the overview his still shadow is drawn from his
+ * own blocks as before). Blocks the batch cannot take (transparent, unlit,
+ * two-sided, a mesh drawn in its own way) are drawn as before.
  *
  * The batch follows him: his visible meshes are listed each frame, and the
  * batch is made again when any of them changes (shown or hidden, a new
@@ -36,6 +39,8 @@ import { unitVoxelGeometry } from '../voxel/VoxelMesh';
  * `herobatch=0` in the URL draws him mesh by mesh (to compare).
  */
 
+/** The picture's layer (the view camera's: layer 0). */
+const PICTURE = 1;
 /** Rows of the joint matrices' texture: at most this many of his meshes are batched (the rest draw as before). */
 const MAX_ROWS = 256;
 const rows = new Float32Array(MAX_ROWS * 16);
@@ -45,6 +50,7 @@ JOINTS.minFilter = JOINTS.magFilter = NearestFilter;
 JOINTS.generateMipmaps = false;
 JOINTS.needsUpdate = true;
 const jointsUniform = { value: JOINTS };
+const _sphere = new Sphere();
 
 export const HERO_BATCH = typeof location === 'undefined' || new URLSearchParams(location.search).get('herobatch') !== '0';
 
@@ -137,11 +143,13 @@ export class HeroBatch {
   private sources: InstancedMesh[] = [];
   private sig: unknown[] = [];
   private readonly batches = new Map<string, InstancedMesh>();
-  private readonly hidden: { o: Object3D; mask: number }[] = [];
+  private readonly hidden: Object3D[] = [];
   private readonly list: InstancedMesh[] = [];
   private readonly now: unknown[] = [];
   /** Batches made (for checks). */
   made = 0;
+  /** Round all his batched meshes this frame (world). */
+  private readonly bounds = new Sphere();
 
   constructor(private readonly root: Object3D) {
     this.object.name = 'foreground:heroBatch';
@@ -184,16 +192,26 @@ export class HeroBatch {
     if (!same) this.rebuild();
     for (let i = 0; i < this.sources.length; i++) rows.set(this.sources[i].matrixWorld.elements, i * 16);
     JOINTS.needsUpdate = true;
+    // (the batch's bounds: round his meshes as they stand now, so three leaves it out when none of him is in view, as
+    // it left out his meshes — the overview's camera turned to a place, the free camera, the explorer behind it)
+    const all = this.bounds.makeEmpty();
     for (const m of this.sources) {
-      this.hidden.push({ o: m, mask: m.layers.mask });
-      m.layers.mask = 0;
+      if (!m.boundingSphere) m.computeBoundingSphere();
+      all.union(_sphere.copy(m.boundingSphere!).applyMatrix4(m.matrixWorld));
+    }
+    for (const b of this.batches.values()) b.boundingSphere!.copy(all);
+    // (off the picture's layer only: on his ledge he is still, and a still shadow map drawn in this picture — or a part
+    // of one, the parts dealt onto their layers right then: graphics.ts `dealStillParts` — has his own blocks in it)
+    for (const m of this.sources) {
+      this.hidden.push(m);
+      m.layers.mask &= ~PICTURE;
     }
     this.object.visible = true;
   }
 
-  /** After the frame's picture: his meshes back as they were, the batch hidden. */
+  /** After the frame's picture: his meshes back on the picture's layer (their other layers as they are now), the batch hidden. */
   afterRender(): void {
-    for (const h of this.hidden) h.o.layers.mask = h.mask;
+    for (const o of this.hidden) o.layers.mask |= PICTURE;
     this.hidden.length = 0;
     this.object.visible = false;
   }
@@ -232,7 +250,8 @@ export class HeroBatch {
         mesh = new InstancedMesh(geo, jointMaterial(first.material as Material), total);
         mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(total * 3), 3);
         mesh.name = `heroBatch:${(first.material as Material).name.slice(6)}`;
-        mesh.frustumCulled = false;
+        // (culled on the sphere round his meshes, set each frame: `beforeRender`)
+        mesh.boundingSphere = new Sphere();
         mesh.castShadow = false;
         mesh.receiveShadow = first.receiveShadow;
         this.batches.set(key, mesh);

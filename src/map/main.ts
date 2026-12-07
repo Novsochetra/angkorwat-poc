@@ -37,7 +37,7 @@ import { BuildWork } from './work/build';
 // (game pads: read from the start, so the loading screen's Start works with ✕)
 import { pad, padPrefs } from './pad/pad';
 import { HITCH } from './hitch';
-import { DEV_ON, devPick, devSwitch } from './devFlag';
+import { DEV_ON, devChoice, devPick, devSwitch } from './devFlag';
 import { installOverviewSeen } from './overviewSeen';
 
 /**
@@ -440,6 +440,9 @@ scene.add(atmosphere.object, lampSlots().object);
 // The land, trees, temples and road never move: they draw only the block sides that can face the camera.
 // (the hamlets too: their places' blocks never move — the market's toggles and the back hamlet's near plants change instances, read again then; the sugar-palm village in pieces, hamlet/_pieces.ts)
 for (const p of parts) if (['terrain', 'vegetation', 'path', 'jungle', 'hamlet'].includes(p.name) || p.name.startsWith('landmark:')) skipBackFacets(p.object);
+// (the floating village's still blocks, in pieces, and its market's toggles: not its rafts, which bob and rock — village/index.ts)
+const villageBlocks = parts.find((p) => p.name === 'village')?.object.getObjectByName('village:blocks');
+if (villageBlocks) skipBackFacets(villageBlocks);
 // …and, as plain boxes, not the sides that lie against the next block (cull.ts; the trees' own: veg/sway.ts).
 timings.covered = Math.round(cutCovered(coverRoots(), undefined, work.knownCover).ms);
 // What never moves casts the low and medium levels' still shadows (graphics.ts): the land, trees, temples, road, jungle
@@ -472,8 +475,11 @@ if (land) castGate.addLive(land.object);
 const ledge = scene.getObjectByName('foreground:ledge');
 if (ledge) castGate.addAll(ledge);
 // Parts whose objects never move after their build: each frame's matrix pass leaves them out (matrices.ts; what is added
-// under them later — plain twins, sharper sculpts — still gets its matrices). Not the hamlets (his house's door), the
-// jungle (the zip line's trolley), the camps (the swing), nor the temples with incense smoke (sanctuary, overlook, shrine).
+// under them later — plain twins, sharper sculpts — still gets its matrices). The hamlets too (his house's doors and
+// mosquito net say when they move: hamlet/_home.ts `thawMatrices`), the jungle sites (the zip line hangs from the scene,
+// not from them) and the temples with incense smoke (sanctuary, overlook, shrine: the puffs make their own matrices,
+// landmarks/_sanctuaryShrine.ts `AltarGlow`); not the camps (the swing). `freezemore=0` (URL, or the Dev panel) walks
+// those five every frame, as before.
 /** The Short view setting's haze and far plane (shortView.ts); it hides the far backdrop's rings while it is in. */
 const shortView = new ShortView();
 /** Auto (the Graphics setting) turns Short view on, once, for a phone that cannot keep 30 a second on low (shortView.ts). */
@@ -482,7 +488,9 @@ const farBackdrop = scene.getObjectByName('far backdrop');
 if (farBackdrop) shortView.hideWhenShort(farBackdrop);
 installShortCut(renderer, camera);
 // (New Year's Eve's square `nye`: nothing in it moves but in shaders — the banners, flames, the ring — and the board's texture)
+devChoice({ name: 'freezemore', label: 'Matrix pass leaves out hamlets, jungle, 3 temples', values: [[null, 'Yes (game)'], ['0', 'No']] });
 const FROZEN = ['terrain', 'vegetation', 'village', 'path', 'nye', 'landmark:kulen', 'landmark:terrace', 'landmark:rivergate'];
+if (devPick('freezemore') !== '0') FROZEN.push('hamlet', 'jungle', 'landmark:sanctuary', 'landmark:overlook', 'landmark:shrine');
 for (const p of parts) if (FROZEN.includes(p.name)) freezeMatrices(p.object);
 // (the low graphics level's plain blocks, now that they are built)
 setGraphics(graphicsNow.level, scene);
