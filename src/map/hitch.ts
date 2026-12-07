@@ -24,6 +24,8 @@ export interface TestPart {
   object?: { visible: boolean } | null;
 }
 
+import type { Object3D } from 'three';
+
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const raw = params.get('hitch');
 const ON = raw !== null && raw !== '0';
@@ -55,6 +57,42 @@ export interface HitchReport {
 interface Info {
   programs?: unknown[] | null;
   memory: { geometries: number; textures: number };
+}
+
+interface Row {
+  name: string;
+  saves: number;
+  hidden: number;
+}
+
+/** Pieces of a part to hide one by one: its children (the biggest 10 by triangles), and each light's shadows apart. */
+function pieces(p: TestPart): { label: string; hide: () => void; show: () => void }[] {
+  const out: { label: string; hide: () => void; show: () => void }[] = [];
+  const root = p.object as unknown as Object3D;
+  // (the sun's shadows: off and on, the light kept)
+  root.traverse((o) => {
+    const l = o as Object3D & { castShadow: boolean; isLight?: boolean };
+    if (l.isLight && l.castShadow && o.visible) out.push({ label: `${p.name} › ${o.name || o.type} shadows`, hide: () => (l.castShadow = false), show: () => (l.castShadow = true) });
+  });
+  // (one level down; a part made of one group: the level under it)
+  let kids = root.children.filter((c) => c.visible);
+  if (kids.length === 1 && kids[0].children.length > 1) kids = kids[0].children.filter((c) => c.visible);
+  const tris = (o: Object3D) => {
+    let n = 0;
+    o.traverse((m) => {
+      const g = (m as Object3D & { geometry?: { index: { count: number } | null; attributes: { position?: { count: number } } } }).geometry;
+      if (!g) return;
+      const per = (g.index?.count ?? g.attributes.position?.count ?? 0) / 3;
+      n += per * ((m as Object3D & { count?: number }).count ?? 1);
+    });
+    return n;
+  };
+  const ranked = kids.map((c, i) => ({ c, i, n: tris(c) })).sort((a, b) => b.n - a.n).slice(0, 10);
+  for (const { c, i, n } of ranked) {
+    const what = c.name || `${c.type}#${i}`;
+    out.push({ label: `${p.name} › ${what}${n ? ` (${n >= 1e5 ? `${(n / 1e6).toFixed(2)} M` : `${Math.round(n / 1e3)} k`} tris)` : ''}`, hide: () => (c.visible = false), show: () => (c.visible = true) });
+  }
+  return out;
 }
 
 class Catcher {
@@ -161,35 +199,30 @@ class Catcher {
     if (this.busy) return;
     this.busy = true;
     const list = this.parts().filter((p) => p.object && p.object.visible && p.name !== 'roam');
-    const rows: { name: string; saves: number; hidden: number }[] = [];
     try {
       this.status = 'GPU test: all shown…';
       this.draw();
-      let base = await this.measure(1500, 800);
-      const first = base;
+      this.base = await this.measure(1500, 800);
+      const first = this.base;
+      // 1. Each part hidden in turn.
+      const rows: Row[] = [];
       for (let k = 0; k < list.length; k++) {
-        const p = list[k];
-        this.status = `GPU test ${k + 1}/${list.length}: ${p.name} hidden… (all shown: ${base.toFixed(0)} ms)`;
-        this.draw();
-        p.object!.visible = false;
-        let hidden: number;
-        try {
-          hidden = await this.measure(1500);
-        } finally {
-          p.object!.visible = true;
-        }
-        const after = await this.measure(1000);
-        rows.push({ name: p.name, saves: (base + after) / 2 - hidden, hidden });
-        base = after;
+        const o = list[k].object!;
+        rows.push(await this.probe(`${k + 1}/${list.length}`, list[k].name, () => (o.visible = false), () => (o.visible = true)));
       }
       rows.sort((a, b) => b.saves - a.saves);
-      this.test = [
-        `GPU test: a frame ${first.toFixed(0)} ms with all shown (${(1000 / first).toFixed(0)} fps)`,
-        ...rows.slice(0, 12).map((r) => `  ${r.name.padEnd(18)} saves ${r.saves.toFixed(1).padStart(5)} ms`),
-      ];
-      const all = rows.map((r) => `  ${r.name.padEnd(18)} saves ${r.saves.toFixed(1).padStart(5)} ms (hidden: a frame ${r.hidden.toFixed(1)})`);
-      (window as unknown as { __gpuTest: unknown }).__gpuTest = { first, rows };
-      console.warn(`[hitch] GPU test: a frame ${first.toFixed(1)} ms with all shown\n${all.join('\n')}`);
+      // 2. Deeper: the atmosphere (its sky, its lights, the sun's shadows) and the three costliest other parts, piece by piece.
+      const split = [list.find((p) => p.name === 'atmosphere'), ...rows.filter((r) => r.name !== 'atmosphere').slice(0, 3).map((r) => list.find((p) => p.name === r.name))].filter((p): p is TestPart => !!p);
+      const items: { label: string; hide: () => void; show: () => void }[] = [];
+      for (const p of split) items.push(...pieces(p));
+      const deep: Row[] = [];
+      for (let k = 0; k < items.length; k++) deep.push(await this.probe(`deeper ${k + 1}/${items.length}`, items[k].label, items[k].hide, items[k].show));
+      deep.sort((a, b) => b.saves - a.saves);
+      const line = (r: Row) => `  ${r.name.padEnd(30)} saves ${r.saves.toFixed(1).padStart(5)} ms`;
+      this.test = [`GPU test: a frame ${first.toFixed(0)} ms with all shown (${(1000 / first).toFixed(0)} fps)`, ...rows.slice(0, 8).map(line), 'Deeper (pieces):', ...deep.slice(0, 12).map(line)];
+      const full = (r: Row) => `${line(r)} (hidden: a frame ${r.hidden.toFixed(1)})`;
+      (window as unknown as { __gpuTest: unknown }).__gpuTest = { first, rows, deep };
+      console.warn(`[hitch] GPU test: a frame ${first.toFixed(1)} ms with all shown\n${rows.map(full).join('\n')}\nDeeper:\n${deep.map(full).join('\n')}`);
     } finally {
       this.busy = false;
       this.gaps = null;
@@ -197,6 +230,26 @@ class Catcher {
       this.folded = false;
       this.draw();
     }
+  }
+
+  /** The frame with all shown, as last measured (ms). */
+  private base = 0;
+
+  /** Hide one thing, measure, show it again, measure: what hiding it saves (against the frames shown on both sides). */
+  private async probe(step: string, name: string, hide: () => void, show: () => void): Promise<Row> {
+    this.status = `GPU test ${step}: ${name} hidden… (all shown: ${this.base.toFixed(0)} ms)`;
+    this.draw();
+    hide();
+    let hidden: number;
+    try {
+      hidden = await this.measure(1300);
+    } finally {
+      show();
+    }
+    const after = await this.measure(900);
+    const row = { name, saves: (this.base + after) / 2 - hidden, hidden };
+    this.base = after;
+    return row;
   }
 
   private report(gap: number, now: number): void {

@@ -8,6 +8,7 @@ const NYE_MIST = 0.6;
 import { CAM_REACH, ROAM_AREA } from './terrain/views';
 import { SHORT_NOW } from './shortView';
 import { skipDarkLights } from './sky/darkLights';
+import { phoneShadows } from './sky/phoneShadows';
 import { HAZE, installHaze } from './sky/haze';
 import { buildLandMap } from './sky/mist';
 import { mistNoiseTexture } from './sky/noise';
@@ -108,6 +109,7 @@ export function buildAtmosphere(ctx: MapContext): Atmosphere {
 
   const land = buildLandMap(ctx.field);
   skipDarkLights();
+  phoneShadows();
   installHaze(mistNoiseTexture(), land.texture);
   HAZE.landBounds.set(land.bounds.x, land.bounds.y, land.bounds.z);
   HAZE.landBounds.w = land.bounds.w;

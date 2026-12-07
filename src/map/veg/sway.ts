@@ -1,6 +1,7 @@
 import { Vector2, Vector4, type InstancedMesh, type Material, type Object3D, type Texture, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
 import { getVoxelMaterial } from '../../voxel/materials';
 import { getVoxelDepthMaterial } from '../../voxel/shadow';
+import { PHONE } from '../graphics';
 import type { HeightField } from '../heightfield';
 import { buildLandMap } from '../sky/mist';
 import type { MapFrame } from '../types';
@@ -73,11 +74,13 @@ const LEAF_SWAY = /* glsl */ `
 float swGone = 0.0;
 #ifdef USE_INSTANCING
 {
+  #ifndef SW_STILL
   vec3 swW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
   // Higher leaves move more: 1 at 10 m over the ground, at most 1.6.
   float swK = clamp((swW.y - swayGround(swW.xz)) * 0.1, 0.0, 1.6);
   vec3 swS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
   transformed.xz += swayAt(swW) * swK / swS.xz;
+  #endif
   #ifdef SW_CUT
   vec3 swA = abs(normal);
   if (min(min(abs(position.x), abs(position.y)), abs(position.z)) > 0.499 && normal.y > -0.5) {
@@ -104,6 +107,17 @@ if (swGone > 0.5) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);`;
  * crown's outside, which is what casts).
  */
 const LEAF_SWAY_CUT = `#define SW_CUT\n${LEAF_SWAY}`;
+
+/**
+ * A phone's leaves stand still (`SW_STILL`: no texture read and no sines a leaf corner; the covered sides are still
+ * left out): on an iPhone 14 Pro the trees were the second costliest part of the frame (the freeze catcher's GPU test,
+ * December 2026), and from the overview the calm rock is too small to see. `sway=1|0` in the address picks either.
+ */
+const STILL = (() => {
+  const want = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('sway');
+  return want === '0' || (want !== '1' && PHONE);
+})();
+const STILL_DEF = STILL ? '#define SW_STILL\n' : '';
 
 let owner: string | null = null;
 /** The frame's `drift` clock at the last step (NaN: not started). */
@@ -157,10 +171,10 @@ const leaves = new Map<string, { material: Material; depth: Material }>();
 
 /** The swaying leaf material and its shadow caster (made once each, shared by every leaf mesh); `cut`: covered sides drawn as nothing. */
 function leafMaterials(cut: boolean): { material: Material; depth: Material } {
-  const tag = cut ? 'sway-cut' : 'sway';
+  const tag = (cut ? 'sway-cut' : 'sway') + (STILL ? '-still' : '');
   let m = leaves.get(tag);
   if (!m) {
-    const glsl = cut ? LEAF_SWAY_CUT : LEAF_SWAY;
+    const glsl = STILL_DEF + (cut ? LEAF_SWAY_CUT : LEAF_SWAY);
     leaves.set(tag, (m = { material: swayCopy(getVoxelMaterial('mapLeaf'), glsl, tag), depth: swayCopy(getVoxelDepthMaterial('mapLeaf'), glsl, tag) }));
   }
   return m;

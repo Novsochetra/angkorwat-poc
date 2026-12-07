@@ -172,7 +172,11 @@ checks, which file does what) is `docs/map-work/BRIEF.md`. Target look:
   limit is reported with the slow frame's sections (each part's update, net, interface, sound, the draw), the rest as
   "outside" (browser, GC, GPU), new shader programs and what happened just before (voice, sound state, late parts,
   resolution or level, players coming): a box on the left, `[hitch]` in the console, `window.__hitches`
-  (`src/map/hitch.ts`).
+  (`src/map/hitch.ts`). Its "▶ GPU test" hides each part in turn on the device (a phone's frame waits on its GPU),
+  then the sky's lights and shadows and the three costliest parts piece by piece, and lists what each saves a frame
+  (`window.__gpuTest`). From it (an iPhone 14 Pro, December 2026: sun shadows and trees the costliest) a phone reads
+  the sun's shadow once a pixel (`sky/phoneShadows.ts`, `shadowtaps=1|5`) and its leaves stand still (`veg/sway.ts`
+  `SW_STILL`, `sway=0|1`).
 - The console line `[map] built in …` lists build times and blocks per part,
   and names any part that failed (the rest of the map still loads);
   `[map] shaders compiled in N ms` follows. `window.__frame` is the live
