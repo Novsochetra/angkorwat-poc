@@ -1,4 +1,5 @@
 import { ShaderChunk, ShaderLib, UniformsLib, type Color, type Texture, type Vector3 } from 'three';
+import { devChoice, devPick } from '../devFlag';
 import type { FogStep } from '../types';
 import { fogNow } from './fogLevel';
 import { SKY_TINT } from './tint';
@@ -38,7 +39,31 @@ import { SKY_TINT } from './tint';
  * uniforms include `UniformsLib.fog` (e.g. `UniformsUtils.merge([UniformsLib.fog, …])`
  * or `{ ...UniformsLib.fog, … }`) and it includes the four fog chunks. Without
  * the extras it still gets the distance haze (the extra terms read as zero).
+ *
+ * Its cost (December 2026, the phone's frame: helper C's Metal trace on an M1 Max, the vertex work binds it, the
+ * fragment work is a third): {@link HAZE_LEAN} skips what reads as nothing — the fireworks' tint while there is none,
+ * the fog thickness's `pow` at the game's own thickness, the front bank where the eye cannot see it — by branches on
+ * shared uniforms (every pixel takes the same way: the same picture to the last bit or two), and
+ * {@link HAZE_FROM_VIEW} lets the voxel programs (`VOX_LIT`) and any material that sets `HAZE_VIEW` work out the
+ * haze's world point in the fragment shader from `vViewPosition` (the view matrix is a turn and a move: exact), so
+ * their vertices pass 4 floats fewer (`vFogDepth`, `vFogWorld`): on a tiling GPU (an iPhone, an M1) every float a
+ * vertex passes is written out and read back per tile.
  */
+
+/**
+ * `hazelean=0|1` (or the Dev panel: devFlag.ts): the haze's lean branches, on by default (the same picture: a
+ * pixel's colour moves by at most a level where a `pow` of 1 was rounded). Off, every haze shader has `HAZE_FULL`
+ * (a material's own define `HAZE_FULL` does the same for it alone: checks compare the two in one page).
+ */
+const HAZE_LEAN = devPick('hazelean') !== '0';
+/**
+ * `fogview=0|1` (or the Dev panel): the voxel programs work out the haze's world point from the view position, on by
+ * default (no `vFogDepth` / `vFogWorld` varyings in them; other materials keep theirs, and so does a material with the
+ * define `HAZE_VARYING`).
+ */
+const HAZE_FROM_VIEW = devPick('fogview') !== '0';
+devChoice({ name: 'hazelean', label: 'Haze: skip what reads as nothing', values: [[null, 'Game (on)'], ['1', 'On'], ['0', 'Off']] });
+devChoice({ name: 'fogview', label: 'Haze point from the view (voxels)', values: [[null, 'Game (on)'], ['1', 'On'], ['0', 'Off: varyings']] });
 
 /** A vec3 uniform value shared by every material (three clones Vector3 / Color values, not this). */
 export class Shared3 {
@@ -160,7 +185,7 @@ const EXTRA_UNIFORMS: Record<string, { value: unknown }> = {
 };
 
 /** GLSL: uniform declarations of the haze (fog uniforms included). */
-export const HAZE_PARS = /* glsl */ `
+export const HAZE_PARS = /* glsl */ `${HAZE_LEAN ? '' : '\n#define HAZE_FULL'}
 uniform vec3 fogColor;
 uniform vec3 hazeSunDir;
 uniform vec3 hazeSunColor;
@@ -218,9 +243,17 @@ float hazeSunAmount(vec3 dir) {
 // Haze colour seen along dir. Coloured light in the sky (hazeTint, the fireworks; 0 none) blooms in it
 // round where it is: a little all round, more toward it.
 vec3 hazeColorDir(vec3 dir) {
-  vec3 hzTo = hazeTintAt - cameraPosition;
-  float hzMu = max(dot(dir, hzTo) * inversesqrt(max(dot(hzTo, hzTo), 1.0)), 0.0);
-  return mix(fogColor, hazeSunColor, hazeSunAmount(dir)) + hazeTint * (0.004 + 0.045 * pow(hzMu, 4.0) + 0.13 * pow(hzMu, 12.0));
+  vec3 hzC = mix(fogColor, hazeSunColor, hazeSunAmount(dir));
+  #ifndef HAZE_FULL
+    // (only while there is some: a branch every pixel takes alike; none adds nothing)
+    if (any(notEqual(hazeTint, vec3(0.0))))
+  #endif
+  {
+    vec3 hzTo = hazeTintAt - cameraPosition;
+    float hzMu = max(dot(dir, hzTo) * inversesqrt(max(dot(hzTo, hzTo), 1.0)), 0.0);
+    hzC += hazeTint * (0.004 + 0.045 * pow(hzMu, 4.0) + 0.13 * pow(hzMu, 12.0));
+  }
+  return hzC;
 }
 // Metres inside the side and back edges of the land (negative beyond them):
 // the map's box, and where the land has sunk into the mist inside it (the land
@@ -361,33 +394,70 @@ vec3 hazeMistColor(vec2 bank, vec3 hazeCol) {
 }
 `;
 
-const FOG_PARS_VERTEX = /* glsl */ `
-#ifdef USE_FOG
+/**
+ * The programs that work out the haze's world point from `vViewPosition` ({@link HAZE_FROM_VIEW}): the lit voxel
+ * families' (materials.ts `VOX_LIT`: a MeshStandardMaterial, so `vViewPosition` is there, set from the same
+ * `mvPosition` the fog chunk used) and any built-in lit material that sets `HAZE_VIEW`. The rest (custom
+ * `ShaderMaterial`s, unlit materials, the tree pictures that move their own points) keep the varyings.
+ */
+const FROM_VIEW_TEST = HAZE_FROM_VIEW
+  ? /* glsl */ `
+#if defined( USE_FOG ) && !defined( HAZE_VARYING ) && ( defined( HAZE_VIEW ) || ( defined( VOX_LIT ) && defined( STANDARD ) ) )
+  #define HAZE_FROM_VIEW
+#endif`
+  : '';
+
+const FOG_PARS_VERTEX = /* glsl */ `${FROM_VIEW_TEST}
+#if defined( USE_FOG ) && !defined( HAZE_FROM_VIEW )
   varying float vFogDepth;
   varying vec3 vFogWorld;
 #endif
 `;
 
 const FOG_VERTEX = /* glsl */ `
-#ifdef USE_FOG
+#if defined( USE_FOG ) && !defined( HAZE_FROM_VIEW )
   vFogDepth = - mvPosition.z;
   // World position of the vertex (the view matrix is a rotation and a move).
   vFogWorld = cameraPosition + mvPosition.xyz * mat3( viewMatrix );
 #endif
 `;
 
-const FOG_PARS_FRAGMENT = /* glsl */ `
+const FOG_PARS_FRAGMENT = /* glsl */ `${FROM_VIEW_TEST}
 #ifdef USE_FOG
-  varying float vFogDepth;
-  varying vec3 vFogWorld;
+  #ifdef HAZE_FROM_VIEW
+    // (worked out here, for any code that reads them: the haze below reads its own once)
+    #define vFogDepth ( vViewPosition.z )
+    #define vFogWorld ( cameraPosition - vViewPosition * mat3( viewMatrix ) )
+  #else
+    varying float vFogDepth;
+    varying vec3 vFogWorld;
+  #endif
   ${HAZE_PARS}
   ${HAZE_FUNCS}
 #endif
 `;
 
+/**
+ * The fog's thickness on a share `v` (0‥1) of haze or mist: as that much air would hide (`hazeFog.y`; at 1, the game's
+ * own, the share as it is: no `pow`, a branch every pixel takes alike).
+ */
+const thick = (v: string): string => `#ifdef HAZE_FULL
+      ${v} = 1.0 - pow(max(1.0 - ${v}, 1e-4), hazeFog.y);
+    #else
+      if (hazeFog.y != 1.0) ${v} = 1.0 - pow(max(1.0 - ${v}, 1e-4), hazeFog.y);
+      else ${v} = 1.0 - max(1.0 - ${v}, 1e-4);
+    #endif`;
+
 const FOG_FRAGMENT = /* glsl */ `
 #ifdef USE_FOG
-  vec3 hzRay = vFogWorld - cameraPosition;
+  #ifdef HAZE_FROM_VIEW
+    // (the eye to the point in world space: the view position turned back; the view matrix is a turn and a move)
+    vec3 hzRay = - vViewPosition * mat3( viewMatrix );
+    vec3 hzWorld = cameraPosition + hzRay;
+  #else
+    vec3 hzWorld = vFogWorld;
+    vec3 hzRay = hzWorld - cameraPosition;
+  #endif
   float hzDist = length(hzRay);
   vec3 hzDir = hzRay / max(hzDist, 1e-3);
   vec3 hzCol = hazeColorDir(hzDir);
@@ -405,36 +475,36 @@ const FOG_FRAGMENT = /* glsl */ `
     float hzInside;
     vec4 hzEven = vec4(0.0);
     if (hzFine) {
-      gl_FragColor.rgb *= hazeCloudShade(vFogWorld);
-      hzBank = hazeBanks(vFogWorld.xz);
-      hzInside = hazeInside(vFogWorld.xz);
+      gl_FragColor.rgb *= hazeCloudShade(hzWorld);
+      hzBank = hazeBanks(hzWorld.xz);
+      hzInside = hazeInside(hzWorld.xz);
     } else {
-      hzEven = hazeEvenBank(vFogWorld.xz);
+      hzEven = hazeEvenBank(hzWorld.xz);
       hzBank = hzEven.xy;
       hzInside = hzEven.z;
     }
   #endif
-  float hzLow = hazeLowAmount(cameraPosition, vFogWorld, hzDist, hzBank.x);
+  float hzLow = hazeLowAmount(cameraPosition, hzWorld, hzDist, hzBank.x);
   #ifndef HAZE_MIST
     // (the fog's thickness, hazeFog.y: as that much mist would hide, 0 none; the edge mist
     // below, the front bank and the mist itself keep theirs, so no cut edge shows)
-    hzLow = 1.0 - pow(max(1.0 - hzLow, 1e-4), hazeFog.y);
+    ${thick('hzLow')}
     // Where the land sinks away at its side and back edges, the mist swallows
     // it whole (seen up close when roaming, the land's end never shows).
-    hzLow = mix(hzLow, 1.0, (1.0 - smoothstep(40.0, 200.0, hzInside)) * smoothstep(8.0, -6.0, vFogWorld.y));
+    hzLow = mix(hzLow, 1.0, (1.0 - smoothstep(40.0, 200.0, hzInside)) * smoothstep(8.0, -6.0, hzWorld.y));
   #endif
   gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeMistColor(hzBank, hzCol), hzLow);
   #ifndef HAZE_MIST
     // Wisps between the mesas, drifting over the valley mist.
     if (hzFine) {
-      float hzWisp = hazeWisps(cameraPosition, vFogWorld, hzDist);
+      float hzWisp = hazeWisps(cameraPosition, hzWorld, hzDist);
       gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeMistColor(vec2(1.0, 0.8), hzCol), hzWisp * 0.45 * hazeFog.y);
     } else {
       // (simple: where the ray crosses the wisps' layer, an even veil as thick
       // as they are on the whole; no reads)
-      float hzThru = abs(smoothstep(20.0, 34.0, vFogWorld.y) - smoothstep(20.0, 34.0, cameraPosition.y));
+      float hzThru = abs(smoothstep(20.0, 34.0, hzWorld.y) - smoothstep(20.0, 34.0, cameraPosition.y));
       if (hzThru > 0.02) {
-        float hzK = clamp((27.0 - cameraPosition.y) / (vFogWorld.y - cameraPosition.y), 0.0, 1.0);
+        float hzK = clamp((27.0 - cameraPosition.y) / (hzWorld.y - cameraPosition.y), 0.0, 1.0);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeMistColor(vec2(1.0, 0.8), hzCol), 0.1 * hazeFog.y * hzThru * hzEven.w * smoothstep(40.0, 130.0, hzDist * hzK));
       }
     }
@@ -442,14 +512,23 @@ const FOG_FRAGMENT = /* glsl */ `
   float fogFactor = hazeDistance(hzDist);
   #ifndef HAZE_MIST
     // (the thickness again: the distance haze of that much air)
-    fogFactor = 1.0 - pow(max(1.0 - fogFactor, 1e-4), hazeFog.y);
+    ${thick('fogFactor')}
   #endif
   gl_FragColor.rgb = mix(gl_FragColor.rgb, hzCol, fogFactor);
   #ifndef HAZE_MIST
     // From high up, the land's front edge sinks into the sea of mist beyond it
     // (its colour as the sky shows it below the horizon: no line between them).
-    vec3 hzSea = mix(mix(hzCol, hazeMistColor(vec2(1.0, 0.55), hzCol), hazeHeight.w), hzCol, fogFactor);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, hzSea, hazeFrontBank(vFogWorld.xz, cameraPosition));
+    #ifdef HAZE_FULL
+      vec3 hzSea = mix(mix(hzCol, hazeMistColor(vec2(1.0, 0.55), hzCol), hazeHeight.w), hzCol, fogFactor);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, hzSea, hazeFrontBank(hzWorld.xz, cameraPosition));
+    #else
+      // (only where it lies: none from the overview's and the places' cameras, a branch every pixel takes alike)
+      float hzFront = hazeFrontBank(hzWorld.xz, cameraPosition);
+      if (hzFront > 0.0) {
+        vec3 hzSea = mix(mix(hzCol, hazeMistColor(vec2(1.0, 0.55), hzCol), hazeHeight.w), hzCol, fogFactor);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, hzSea, hzFront);
+      }
+    #endif
   #endif
 #endif
 `;

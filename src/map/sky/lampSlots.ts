@@ -1,4 +1,6 @@
 import { Color, Frustum, Group, Matrix4, PointLight, Sphere, SpotLight, Vector3, type Object3D, type Scene } from 'three';
+import { devChoice, devPick } from '../devFlag';
+import { graphicsNow, PHONE } from '../graphics';
 import type { MapFrame } from '../types';
 
 /**
@@ -33,8 +35,11 @@ import type { MapFrame } from '../types';
  * the view, the nearest in sight first (one easing out keeps its slot until it has faded) — and the other slots stay the world's (the temples', the boat's, his own lantern
  * first as ever). The rest of the placed lamps glow (their blocks and halos) with no light of their own.
  *
+ * A phone on the low level has fewer slots ({@link PHONE_SLOTS}): every light a lit shader carries costs even while
+ * dark, and a phone's frame is bound by its GPU.
+ *
  * URL (checks): `lampslots=<points>,<spots>[,<placed>]` this many slots (the shaders are made for them), and at most
- * this many placed lamps in them (0: placed lamps only glow).
+ * this many placed lamps in them (0: placed lamps only glow); the Dev panel (devFlag.ts) keeps one too.
  */
 
 export type LampKind = 'point' | 'spot';
@@ -133,10 +138,19 @@ export function lamps(): readonly Lamp[] {
  */
 const SLOTS = { point: 4, spot: 1 };
 /**
+ * A phone on the low level (its level unless the player picks another; the slots are made once, as the page opens):
+ * 2 point slots and the spot, three lights in each lit shader, not five (December 2026, the phone's frame). Roaming,
+ * his own light and two more; the night overview keeps the three lamps that matter most there (the ledge explorer's
+ * lantern and the two temple lamps nearest the camera), the others glow with no light of their own.
+ */
+const PHONE_SLOTS = { point: 2, spot: 1 };
+/**
  * Placed lamps (his own lamp posts, the spirit house's candle) in slots at once, at most: three of the five, so the
- * world keeps at least one besides the explorer's own light (his lantern a point slot, his flashlight the spot).
+ * world keeps at least one besides the explorer's own light (his lantern a point slot, his flashlight the spot); with
+ * fewer slots (a phone: 3), as many as leave two (his own light's and the world's one).
  */
 const PLACED_SLOTS = 3;
+devChoice({ name: 'lampslots', label: 'Lamp slots (points, spots)', values: [[null, `Game (${PHONE ? '2,1 on low' : '4,1'})`], ['4,1', '4,1'], ['3,1', '3,1'], ['2,1', '2,1'], ['1,1', '1,1']] });
 /** A placed lamp out of sight (only its light reaching the view's edge) matters this much less. */
 const OUT_OF_SIGHT = 0.25;
 /** Seconds a lamp takes to ease in or out of a slot; out, for the explorer's own light or a spot waiting for one. */
@@ -293,9 +307,11 @@ function light(s: Slot): void {
 /** The slots, made once. */
 export function lampSlots(): LampSlots {
   if (api) return api;
-  const q = new URLSearchParams(location.search).get('lampslots')?.split(',').map(Number);
-  const n = (i: number, k: LampKind) => (q && Number.isInteger(q[i]) && q[i] >= 0 && q[i] <= 8 ? q[i] : SLOTS[k]);
-  const placedMax = q && Number.isInteger(q[2]) && q[2] >= 0 ? q[2] : PLACED_SLOTS;
+  const q = devPick('lampslots')?.split(',').map(Number);
+  const own = PHONE && graphicsNow.level === 'low' ? PHONE_SLOTS : SLOTS;
+  const n = (i: number, k: LampKind) => (q && Number.isInteger(q[i]) && q[i] >= 0 && q[i] <= 8 ? q[i] : own[k]);
+  const placedMax = q && Number.isInteger(q[2]) && q[2] >= 0 ? q[2] : Math.max(0, Math.min(PLACED_SLOTS, n(0, 'point') + n(1, 'spot') - 2));
+  if (q || own !== SLOTS) console.info(`[map] lamp slots: ${n(0, 'point')} point, ${n(1, 'spot')} spot, ${placedMax} placed${q ? '' : ' (a phone on low)'}`);
   const object = new Group();
   object.name = 'lamp slots';
   const slots: Slot[] = [];
