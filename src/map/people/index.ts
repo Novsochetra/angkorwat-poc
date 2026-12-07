@@ -159,7 +159,8 @@ export async function buildPeople(ctx: MapContext): Promise<MapPart> {
   const ground = Ground.of(ctx.field, ctx.scene);
   const traffic = new Traffic(ctx.scene);
   traffic.addBeacons(graph);
-  const things = new Things(THINGS);
+  // (only the things in view and big enough to see are drawn: _things.ts)
+  const things = new Things(THINGS, { cull: true });
   object.add(things.mesh);
   const env: PeopleEnv = { crowd, graph, ground, traffic, bubble: new Bubble(), shot: ctx.shot, params, things };
   const scenes: PeopleScene[] = [];
@@ -267,14 +268,14 @@ export async function buildPeople(ctx: MapContext): Promise<MapPart> {
       shadows(f);
       const c1 = performance.now();
       crowd.flush(now, f.night, f.camera);
-      things.flush(f.night);
+      things.flush(f.night, f);
       if (f.dt > 0 && frames < 24) {
         const c2 = performance.now();
         cpu += c2 - c0;
         cpuCrowd += c2 - c1;
         if (++frames === 24 && ctx.shot) {
           const tris = (crowd.drawn.near * crowd.boxes + crowd.drawn.far * crowd.farBoxes) * 12;
-          console.info(`[map] people: ${(cpu / 24).toFixed(3)} ms a frame (CPU, average of 24; the crowd and things ${(cpuCrowd / 24).toFixed(3)}) · drawn ${crowd.drawn.near} near + ${crowd.drawn.far} far of ${crowd.count} (${(tris / 1000).toFixed(0)} k triangles, ${((things.used * 12) / 1000).toFixed(0)} k in things)`);
+          console.info(`[map] people: ${(cpu / 24).toFixed(3)} ms a frame (CPU, average of 24; the crowd and things ${(cpuCrowd / 24).toFixed(3)}) · drawn ${crowd.drawn.near} near + ${crowd.drawn.far} far of ${crowd.count} (${(tris / 1000).toFixed(0)} k triangles, ${((things.mesh.count * 12) / 1000).toFixed(0)} k in things: ${things.stats.drawn} of ${things.stats.things} things, ${things.mesh.count} of ${things.used} boxes)`);
           const names = [...scenes.map((s) => s.name), 'traffic', 'greetBack', 'keepApart', 'bubble'];
           console.info(`[map] people CPU by step (ms a frame): ${names.map((n, k) => `${n} ${(byScene[k] / 24).toFixed(3)}`).join(' · ')}`);
         }

@@ -1,5 +1,5 @@
 import { Box3, Mesh, Sphere, type Camera, type Fog, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type WebGLRenderer } from 'three';
-import { devPick, devSwitch } from './devFlag';
+import { devLive, devPick } from './devFlag';
 import { PHONE } from './graphics';
 import { fogNow } from './sky/fogLevel';
 import type { RoamMode } from './types';
@@ -155,7 +155,7 @@ function blockBox(mesh: InstancedMesh): Box3 {
  */
 export function installShortCut(renderer: WebGLRenderer, camera: Camera): void {
   const cut = typeof location === 'undefined' || new URLSearchParams(location.search).get('shortcut') !== '0';
-  devSwitch({ label: 'Blocks: box test (after the sphere)', get: () => BOX_CUT.on, set: (v) => void (BOX_CUT.on = v) });
+  devLive('box', 'Blocks: box test (after the sphere)', BOX_CUT);
   if (SHOT_PAGE) Object.assign(window, { __boxCut: BOX_CUT });
   const test = Mesh.prototype.intersectsFrustum;
   Mesh.prototype.intersectsFrustum = function (this: Mesh, frustum) {

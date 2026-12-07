@@ -124,3 +124,12 @@ export function devChoice(c: DevChoice): void {
 export function devRows(): { switches: readonly DevSwitch[]; choices: readonly DevChoice[] } {
   return { switches, choices };
 }
+
+/**
+ * A live switch on `flag.on` (devSwitch's "Now" list), and in a shot `window.__devSwitches[name]` too: a check flips
+ * it and draws the same moment again (the picture with and without, in one page: scripts and the perf helpers).
+ */
+export function devLive(name: string, label: string, flag: { on: boolean }): void {
+  devSwitch({ label, get: () => flag.on, set: (v) => void (flag.on = v) });
+  if (params.get('shot') === '1') ((window as unknown as { __devSwitches?: Record<string, { on: boolean }> }).__devSwitches ??= {})[name] = flag;
+}
