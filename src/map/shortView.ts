@@ -72,9 +72,10 @@ const _cutSphere = new Sphere();
  * in a strong wind (veg/sway.ts), the blocks' bevels reach a hair past their box. The bamboo ladders on the sugar
  * palms bend further with their trunks (hamlet/_psBend.ts, up to ≈ 2.5 m): those meshes keep the sphere's test only.
  * The box is worked out from the instances (each block's box, turned) when the mesh's blocks change
- * (`instanceMatrix.version`, `count`), else kept. `boxcut=0` in the URL (or the Dev panel, live) turns it off.
+ * (`instanceMatrix.version`, `count`), else kept (`computed`, `blocks`: how many boxes and blocks so far; `culled`:
+ * draws left out; a shot has them as `window.__boxCut`). `boxcut=0` in the URL (or the Dev panel, live) turns it off.
  */
-export const BOX_CUT = { on: devPick('boxcut') !== '0', computed: 0, culled: 0 };
+export const BOX_CUT = { on: devPick('boxcut') !== '0', computed: 0, blocks: 0, culled: 0 };
 const BOX_PAD = 1;
 interface Boxed {
   version: number;
@@ -100,6 +101,7 @@ function blockBox(mesh: InstancedMesh): Box3 {
   b.version = im.version;
   b.count = mesh.count;
   BOX_CUT.computed++;
+  BOX_CUT.blocks += mesh.count;
   const g = mesh.geometry;
   if (!g.boundingBox) g.computeBoundingBox();
   const gb = g.boundingBox!;

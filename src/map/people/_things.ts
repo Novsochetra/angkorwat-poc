@@ -3,12 +3,12 @@ import {
   Color,
   DynamicDrawUsage,
   Euler,
+  Frustum,
   InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   MeshDepthMaterial,
   MeshStandardMaterial,
-  Frustum,
   Quaternion,
   Vector3,
 } from 'three';
@@ -35,7 +35,7 @@ import type { MapFrame } from '../types';
  *   (a box stretched between two points) and `things.put` (a box at a
  *   point, turned about y).
  *
- * `flush(night)` once a frame flags what changed.
+ * `flush(night)` once a frame flags what changed (`flush(night, f)` when culled).
  *
  * Culled (`{ cull: true }`, the people's: index.ts): the mesh is not culled by
  * three (its things are all over the map), so before, every slot handed out

@@ -312,6 +312,10 @@ up / down (`input.ts` `orbitTurn`, `tiltTurn`: eased, held). **Esc** or "Back to
   flags; `_parkedGliders.ts`: one glider posed once, placed on every ramp,
   its wires and flags one mesh each), and leaves out a spot out of view
   (60 m beyond it: a mast's shadow is long) and a glider he took off with.
+  The view camera's picture draws only the spots in its frustum (`viewCull`:
+  they come first in each mesh, its `count` cut for that draw); the shadow
+  maps, the snow's camera and the still ramps of low and medium keep them all
+  (`rampcull=0` draws every spot).
   The ramps' still blocks are marked still (they cast the low and medium levels' still
   shadows; their planks, runner and brass stay bare in snow, as before);
   the flags, windsocks, prayer flags and gliders are not.
@@ -900,7 +904,11 @@ horns, spire of rings and red soda. Shots log `[map] jungle: …` with a
 `camps` (`jungle/camps.ts`, `_camp*.ts`, `_bridges.ts`, `_swing.ts`): the
 forest monk's hut on stilts (with its ladder), the woodcutters' camp and
 its fire, the rope swing, two foot bridges over the Bayon stream and the
-pool at the foot of its fall. Both are cut per site (`cull.ts`). Part
+pool at the foot of its fall. Both are cut per site (`cull.ts`), and the
+map camera on the overview at rest leaves what was built there out of its
+picture (`OverviewHide`: under the canopy; their own trees stay, a place's
+view and the flights keep it all, as do the shadows and the snow's map;
+`canopyhide=0`). Part
 `undergrowth` (`veg/undergrowth.ts`): ferns, elephant ears, grass, flowers,
 reeds, leaf litter, logs and vines, streamed in 4 m cells round the
 explorer (32–44 m out; 24–32 m on the low level), one draw,
@@ -1977,7 +1985,8 @@ pilgrims and picnickers (`_sceneKulen.ts`), the hamlet behind Angkor Wat
 "x" failed`) and left out. Their things (boats, cart, kites and strings,
 the thrown net and its foam ring, torch stands, the stall, bicycles:
 `_bicycle.ts`) are boxes of one InstancedMesh written from the CPU
-(`_things.ts`: `Rig`, `RigDef`). Sounds
+(`_things.ts`: `Rig`, `RigDef`); only the things in view and at least 1.5 px
+across are drawn, packed to the front of the mesh (`thingscull=0`: every slot). Sounds
 (`PeopleCallKind` into `f.calls`, made by `audio/people.ts`): ox bells, the
 cart's creak, a net's splash, children laughing (ambience bus), the pinpeat
 (music bus); the new life's (kites, market, voices, work): **Sound of the
@@ -3113,7 +3122,8 @@ terrain ≤ 260 k · vegetation ≤ 170 k (the low level plants 0.7 of it) · sa
 landmark ≤ 20 k · road ≤ 20 k · foreground ≈ 3 k. Animals (fauna, wildlife):
 ≤ 6 draw calls and < 1 ms CPU a frame each; one `InstancedMesh` per species
 posed in the vertex shader, only animals near the camera or the explorer
-are updated, far ones hidden. Keep each part's build
+are updated, far ones hidden (past their part's metres, or sooner where
+they are under 1.5 px: `fauna/_kit.ts` `animalReach`). Keep each part's build
 under ~600 ms. The page must stay smooth (60 fps) on a MacBook (M1 Max).
 The frame is bound by triangles more than pixels (at a quarter of the
 pixels it takes 14 ms of 17 on low). The land draws only the block sides
@@ -3751,6 +3761,66 @@ is the lever (a third fewer draws, a fifth fewer triangles in open views).
 Measure on the device: `speedtest=quick` ("The iPhone pass"). On the device
 (an iPhone 14 Pro, low, Short view): ≈ 28 a second before the near shadow
 box above.
+
+### Small far things (December 2026)
+
+An iPhone 14 Pro's frame is bound by the triangles it draws (≈ 10 a pixel in
+the portrait picture, 294 × 521 on low). Small things far off sent many
+triangles for a few pixels, or none. Five changes, each with a live switch in
+the Dev panel (`?dev=1`) and a URL value (as before with `=0`); measured on
+`phone=1`, low, 294 × 521, the same moment drawn with the switch off and on in
+one page (pixels compared where the page itself held still):
+
+- **The people's things** (`people/_things.ts`, `thingscull`): one mesh for
+  every boat, cart, kite and stall box on the map, never culled, drew all
+  2,715 slots in every view. Each thing (an `alloc`) now has a sphere round its
+  shown boxes; only those in the view's frustum (with their live shadows on
+  high and max) and at least 1.5 px across are drawn, packed to the front of
+  the mesh. −30 to −32.6 k triangles in every view, the same picture.
+- **Animals by pixel size** (`fauna/_kit.ts` `animalReach`, `animalpx`): an
+  animal is hidden once its model's longest side spans under 1.5 px in the
+  camera's pixels (`pixelSize`), or past its part's metres as before (the
+  nearer wins: a phone hides them sooner, a 5K Mac keeps them); land, jungle,
+  ducks, waders, fish, frogs and dragonflies (the bats keep their own growing
+  rule). A flock draws up to its last animal shown, and the flocks nobody
+  writes into directly pack their shown animals to the front (not the ridden
+  buffalo's, the elephants', the people's cattle, the dog). Overview −28 k,
+  the River Gate's view −24 k (a line of one-pixel ducklings goes), the glider
+  −9 k, walks −5 to −15 k.
+- **Glider ramps spot by spot** (`roam/_rampBatch.ts` `viewCull`, `rampcull`):
+  see "Roaming the map". The overview −21 k triangles, the glider −17 k, a
+  walk by a ramp −4 draws and −17 k, the places' views −13 to −19 k; the same
+  picture.
+- **Jungle sites out of the overview** (`cull.ts` `OverviewHide`,
+  `canopyhide`): what was built at the sites and camps under the canopy
+  (stone, wood, cloth, brass, the clearing's grass) leaves the map camera's
+  picture on the overview at rest (camera.ts `rigOverview`: not a place's
+  view, which looks down steeper and sees a ruin's stones through the leaves
+  from Angkor Wat's, nor a flight, the free camera, a video or `cam=`); their
+  own trees stay (on a wide screen a site's crowns stand on the horizon), and
+  the shadows and the snow's map keep it all. The portrait overview −8 draws,
+  −15 k triangles; on its side −17 draws, −42 k; 1280 × 720 medium and high
+  −10 draws, −28 k; the same picture day and night.
+- **A box test for the blocks** (`shortView.ts` `BOX_CUT`, `boxcut`): after
+  three's sphere test, a voxel mesh is also tested on the box round its
+  blocks, 1 m bigger (the leaves sway; the sugar palms' ladders, which bend
+  further, keep the sphere only), in every picture. Overview −10 draws,
+  −57 k triangles; the village walk −12, −90 k; the east market −14, −92 k;
+  the glider −18, −118 k; the same picture.
+
+All five together (`npm run perf`, `parts=1`, against the commit before;
+draws and triangles are exact, the times were noisy, four checks sharing this
+Mac's GPU): the phone (844 × 390) overview 511 → 477 draws, 2.35 → 2.18 M
+triangles; the village walk 214 → 188, 1.02 → 0.72 M; the hang glider
+449 → 419, 2.28 → 1.87 M; the east market 289 → 270, 1.48 → 1.34 M. The
+portrait phone (294 × 521): 294 → 276, 1.46 → 1.30 M; 139 → 126,
+0.64 → 0.52 M; 263 → 240, 1.33 → 1.12 M; 188 → 160, 1.06 → 0.90 M. Low at
+1280 × 720: −26 to −36 draws, −0.14 to −0.46 M. On high at 1280 × 720
+(live shadows), all five on in one page: the glider 4.23 → 2.61 M triangles
+(the box test leaves out whole land chunks behind him), the village walk
+2.11 → 1.67 M, the east market 3.09 → 2.70 M, the overview 4.24 → 4.01 M; the
+same picture where the page held still, but for three faint pixels in the
+overview (something under 1.5 px).
 
 ### Memory on a phone
 

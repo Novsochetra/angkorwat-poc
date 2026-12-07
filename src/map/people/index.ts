@@ -52,7 +52,8 @@ import { Things } from './_things';
  * `CAPACITY` (and `THINGS`).
  *
  * Cost: 8 draws (the crowd near and far, the things, the oxen: each +1 for
- * its shadow; a list with nobody in it is not drawn) and the crowd's bone
+ * its shadow; a list with nobody in it is not drawn; the things only those in
+ * view and at least 1.5 px across: _things.ts) and the crowd's bone
  * pass; ≈ 140 people: the crowd packs the shown ones each frame (hidden:
  * nothing; far: the far model; on low out of view: nothing), ≈ 30 k
  * triangles from the overview, ≈ 100 k in the market; the
