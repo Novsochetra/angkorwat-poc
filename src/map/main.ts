@@ -38,6 +38,7 @@ import { BuildWork } from './work/build';
 import { pad, padPrefs } from './pad/pad';
 import { HITCH } from './hitch';
 import { DEV_ON, devPick, devSwitch } from './devFlag';
+import { installOverviewSeen } from './overviewSeen';
 
 /**
  * World map screen — "Angkor Heritage: choose your next expedition".
@@ -642,6 +643,9 @@ if (roam) {
   const minimap = await safe('minimap', async () => (await import('./ui/minimap')).createMinimap({ root: uiRoot, field, parts: [...parts], roam, sound: (s) => audio.play(s) }), () => null);
   if (minimap) parts.push(minimap);
 }
+// The overview draws only the blocks its camera can see (overviewSeen.ts: copies of them, made on the first frame at
+// rest; `ovseen=0` none). Not while the bug report's tool or the free camera is open.
+const overviewSeen = installOverviewSeen({ renderer, scene, camera, parts: () => parts, shot, suspended: () => !!feedback?.active || !!free?.active });
 
 // (no text is selected in the game, only in fields you type into: a long press on a phone showed iOS's Copy / Translate bar; map.css too)
 const typedInto = (t: EventTarget | null) => t instanceof Element && !!t.closest('input, textarea, [contenteditable]:not([contenteditable="false"])');
@@ -867,6 +871,9 @@ function step(t: number, dt: number): void {
   camera.updateMatrixWorld();
   for (const p of parts) if (p !== roam) runUpdate(p, frame);
   HITCH.lap('(between parts)');
+  // (after the parts: the camera placed, the land's and trees' shapes picked)
+  overviewSeen?.update(frame);
+  HITCH.lap('overview seen');
   // (the Short view setting: on the ground while roaming, the haze closes in and nothing past it is drawn: shortView.ts)
   shortView.apply(settings.shortView, frame.roam, dt, scene.fog as Fog, camera, fogAmountParam ?? settings.fogAmount);
   // (the lamps that matter most for this view into the few lights the shaders have: sky/lampSlots.ts)

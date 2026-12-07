@@ -646,6 +646,10 @@ export class TreePictures {
         const before = mesh.onBeforeRender;
         const after = mesh.onAfterRender;
         const all = mesh.count;
+        // (for the overview's copies of what it sees, overviewSeen.ts: the hooks within, the far blocks and when they are out)
+        mesh.userData.ovInner = { before, after };
+        mesh.userData.ovFirst = l.first;
+        mesh.userData.ovFarFirst = () => (st.out ? l.first : -1);
         mesh.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
           before.call(mesh, renderer, scene, camera, geometry, material, group);
           if (camera === this.camera && st.out) mesh.count = l.first;
