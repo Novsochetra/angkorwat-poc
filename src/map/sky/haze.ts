@@ -1,5 +1,6 @@
 import { ShaderChunk, ShaderLib, UniformsLib, type Color, type Texture, type Vector3 } from 'three';
 import { devChoice, devPick } from '../devFlag';
+import { PHONE } from '../graphics';
 import type { FogStep } from '../types';
 import { fogNow } from './fogLevel';
 import { SKY_TINT } from './tint';
@@ -44,26 +45,29 @@ import { SKY_TINT } from './tint';
  * fragment work is a third): {@link HAZE_LEAN} skips what reads as nothing — the fireworks' tint while there is none,
  * the fog thickness's `pow` at the game's own thickness, the front bank where the eye cannot see it — by branches on
  * shared uniforms (every pixel takes the same way: the same picture to the last bit or two), and
- * {@link HAZE_FROM_VIEW} lets the voxel programs (`VOX_LIT`) and any material that sets `HAZE_VIEW` work out the
- * haze's world point in the fragment shader from `vViewPosition` (the view matrix is a turn and a move: exact), so
- * their vertices pass 4 floats fewer (`vFogDepth`, `vFogWorld`): on a tiling GPU (an iPhone, an M1) every float a
- * vertex passes is written out and read back per tile.
+ * {@link HAZE_FROM_VIEW} (off unless asked for) lets the voxel programs (`VOX_LIT`) and any material that sets
+ * `HAZE_VIEW` work out the haze's world point in the fragment shader from `vViewPosition` (the view matrix is a turn
+ * and a move: exact), so their vertices pass 4 floats fewer (`vFogDepth`, `vFogWorld`).
  */
 
 /**
- * `hazelean=0|1` (or the Dev panel: devFlag.ts): the haze's lean branches, on by default (the same picture: a
- * pixel's colour moves by at most a level where a `pow` of 1 was rounded). Off, every haze shader has `HAZE_FULL`
- * (a material's own define `HAZE_FULL` does the same for it alone: checks compare the two in one page).
+ * `hazelean=0|1` (or the Dev panel: devFlag.ts): the haze's lean branches (the same picture: a pixel's colour moves
+ * by at most a level where a `pow` of 1 was rounded), on a phone by default (a computer keeps today's shaders: no
+ * gain measured there). Off, every haze shader has `HAZE_FULL` (a material's own define `HAZE_FULL` does the same for
+ * it alone: checks compare the two in one page).
  */
-const HAZE_LEAN = devPick('hazelean') !== '0';
+const HAZE_LEAN = ((v) => (v === null ? PHONE : v !== '0'))(devPick('hazelean'));
 /**
- * `fogview=0|1` (or the Dev panel): the voxel programs work out the haze's world point from the view position, on by
- * default (no `vFogDepth` / `vFogWorld` varyings in them; other materials keep theirs, and so does a material with the
- * define `HAZE_VARYING`).
+ * `fogview=0|1` (or the Dev panel): the voxel programs work out the haze's world point from the view position (no
+ * `vFogDepth` / `vFogWorld` varyings in them; other materials keep theirs, and so does a material with the define
+ * `HAZE_VARYING`). Off by default: measured (December 2026, the Metal trace, exact frame counts) it helps alone (the
+ * phone's overview −7 % of its GPU time with no other change), but with the plain programs (materials.ts `VOX_PLAIN`)
+ * and the shadow's point per pixel (shadowView.ts) it gains nothing, and with the shadow's point it costs: the phone's
+ * overview 1.47 ms a frame without it, 1.67 with it; a computer's medium overview 9.35 against 9.54.
  */
-const HAZE_FROM_VIEW = devPick('fogview') !== '0';
-devChoice({ name: 'hazelean', label: 'Haze: skip what reads as nothing', values: [[null, 'Game (on)'], ['1', 'On'], ['0', 'Off']] });
-devChoice({ name: 'fogview', label: 'Haze point from the view (voxels)', values: [[null, 'Game (on)'], ['1', 'On'], ['0', 'Off: varyings']] });
+const HAZE_FROM_VIEW = devPick('fogview') === '1';
+devChoice({ name: 'hazelean', label: 'Haze: skip what reads as nothing', values: [[null, `Game (${PHONE ? 'on' : 'off'})`], ['1', 'On'], ['0', 'Off']] });
+devChoice({ name: 'fogview', label: 'Haze point from the view (voxels)', values: [[null, 'Game (off: varyings)'], ['1', 'On'], ['0', 'Off: varyings']] });
 
 /** A vec3 uniform value shared by every material (three clones Vector3 / Color values, not this). */
 export class Shared3 {

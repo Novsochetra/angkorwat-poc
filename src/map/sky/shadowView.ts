@@ -1,5 +1,6 @@
 import { ShaderChunk } from 'three';
 import { devChoice, devPick } from '../devFlag';
+import { PHONE } from '../graphics';
 
 /**
  * The sun's shadow coordinate of the voxel programs worked out per pixel, not passed from each vertex.
@@ -15,7 +16,8 @@ import { devChoice, devPick } from '../devFlag';
  *
  * Any other material keeps three's varying, or asks for this with the define `SHADOW_VIEW` (`SHADOW_VARYING` keeps
  * a voxel material's: checks compare the two in one page). `shadowview=0|1` in the
- * address (or the Dev panel: devFlag.ts) turns it off or on (on by default). Call once, before any material compiles.
+ * address (or the Dev panel: devFlag.ts) turns it off or on (on a phone by default). Call once, before any material
+ * compiles.
  */
 export function shadowFromView(): void {
   if (installed) return;
@@ -65,8 +67,11 @@ ${lights}`;
   console.info('[map] shadow coordinate: per pixel in the voxel programs');
 }
 
-/** `shadowview=0|1` (or the Dev panel): on by default. */
-const ON = devPick('shadowview') !== '0';
-devChoice({ name: 'shadowview', label: 'Sun shadow point per pixel (voxels)', values: [[null, 'Game (on)'], ['1', 'On'], ['0', 'Off: a varying']] });
+/**
+ * `shadowview=0|1` (or the Dev panel): on a phone by default; a computer keeps the varying (its picture changes a
+ * little on rounded edges, so it keeps today's look).
+ */
+const ON = ((v) => (v === null ? PHONE : v !== '0'))(devPick('shadowview'));
+devChoice({ name: 'shadowview', label: 'Sun shadow point per pixel (voxels)', values: [[null, `Game (${PHONE ? 'on' : 'off: a varying'})`], ['1', 'On'], ['0', 'Off: a varying']] });
 
 let installed = false;

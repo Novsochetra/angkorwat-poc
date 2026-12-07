@@ -226,10 +226,11 @@ export function paintRim(mesh: Mesh, on: boolean): void {
  * material their bevelled meshes wear, so they wear it too. Variants are made only before the first frame (they
  * compile with the rest while the loading screen shows: main.ts `compileFor`); later (a part built when wanted, a
  * level changed) a mesh wears one only if its material's was made then, so no program compiles in a frame.
- * `plainvox=0` (or the Dev panel) leaves every mesh its own material, to compare.
+ * On a phone by default (a computer keeps today's draw order and look); `plainvox=0|1` (or the Dev panel) picks either.
  */
-const PLAIN_VARIANT = devPick('plainvox') !== '0';
-devChoice({ name: 'plainvox', label: 'Plain blocks: lean program', values: [[null, 'Game (on)'], ['1', 'On'], ['0', 'Off']] });
+const PLAIN_PICK = devPick('plainvox');
+/** Plain variants are worn (read when worn: `PHONE` is set further down). */
+const plainOn = (): boolean => (PLAIN_PICK === null ? PHONE : PLAIN_PICK !== '0');
 /** Variants may still be made (no frame drawn yet: {@link plainFar} turns it off). */
 let plainNew = true;
 /** The materials whose plain variant was made (worn while new ones could be). */
@@ -252,7 +253,7 @@ function plainBox(geo: BufferGeometry): boolean {
 function wearPlain(mesh: Mesh, on: boolean): void {
   const own = mesh.userData.voxPlainOwn as Material | undefined;
   if (on) {
-    if (!PLAIN_VARIANT || own || Array.isArray(mesh.material) || mesh.userData.voxRimOwn || !plainBox(mesh.geometry)) return;
+    if (!plainOn() || own || Array.isArray(mesh.material) || mesh.userData.voxRimOwn || !plainBox(mesh.geometry)) return;
     const base = mesh.material;
     if (!plainNew && !plainMade.has(base)) return;
     const variant = voxelPlainMaterial(base);
@@ -749,6 +750,7 @@ export function setFastFrames(on: boolean): void {
  * `shadowmap=<px>` (512‥4096, or the Dev panel) holds the low level's size on any device.
  */
 const PHONE_SHADOW_MAP = 1024;
+devChoice({ name: 'plainvox', label: 'Plain blocks: lean program', values: [[null, `Game (${PHONE ? 'on' : 'off'})`], ['1', 'On'], ['0', 'Off']] });
 devChoice({ name: 'shadowmap', label: 'Low: shadow map size', values: [[null, `Game (${PHONE ? PHONE_SHADOW_MAP : GRAPHICS.low.shadowMap})`], ['2048', '2048'], ['1024', '1024'], ['512', '512']] });
 /** The low level's shadow map size here ({@link PHONE_SHADOW_MAP}). */
 function lowShadowMap(): number {
