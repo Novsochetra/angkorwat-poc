@@ -49,10 +49,10 @@ import type { MapFrame, MapPart } from './types';
  *   point the camera's lean and sway can bring it to ({@link ENVELOPE}: the
  *   eye moves 0.6 m at most, the view turns about 0.7°).
  * - **Hidden** (only where the scene is drawn without multisampling: the low
- *   level, a phone's; `ovseen=hidden` everywhere): the solid blocks — land,
- *   road, temples, jungle ruins; not leaves, bark or petals, whose crowns let
- *   the land behind show through gaps between them far thinner than a pixel —
- *   are drawn from the overview camera into a picture of their depth (m),
+ *   level, a phone's; `ovseen=hidden` everywhere): the land's blocks ({@link
+ *   hidesIn}: not the trees', the road's or the temples', whose gaps far
+ *   thinner than a pixel let what is behind show through now and then) are
+ *   drawn from the overview camera into a picture of their depth (m),
  *   shaped as their shader shapes them (voxel/materials.ts
  *   `injectVoxelVertex`; their covered sides left out as the cut materials
  *   leave them out, veg/sway.ts and cull.ts; a chunk's bevelled blocks where
@@ -97,9 +97,13 @@ import type { MapFrame, MapPart } from './types';
 
 /** The parts whose still voxel meshes are tested ({@link OverviewSeen.candidate} picks the meshes). */
 const isPart = (name: string) => ['terrain', 'vegetation', 'path', 'jungle', 'camps', 'hamlet'].includes(name) || name.startsWith('landmark:');
-/** The parts whose solid blocks hide others (not the hamlets', whose toggles change with the clock, nor the camps' with their swing). */
-const hidesIn = (name: string) => ['terrain', 'path', 'jungle'].includes(name) || name.startsWith('landmark:');
-/** Families that never hide others: the trees' (their crowns let the land behind show through gaps thinner than a pixel). */
+/**
+ * The part whose blocks hide others: the land, closed to its seams. Not the road's paving, the temples' and ruins'
+ * stones (the land under them shows through pinholes between their blocks, a pixel now and then), nor the hamlets'
+ * (their toggles change with the clock) or the camps' (their swing).
+ */
+const hidesIn = (name: string) => name === 'terrain';
+/** Families that never hide others: the trees' (the land behind crowns shows through gaps between them thinner than a pixel). */
 const SEE_THROUGH = new Set(['mapLeaf', 'mapBark', 'petal']);
 
 /**
@@ -388,7 +392,7 @@ export class OverviewSeen {
   active = false;
   /** The copies' group (in the scene, out of every part). */
   readonly root = new Group();
-  readonly stats = { passes: 0, hidden: false, meshes: 0, hiders: 0, copies: 0, none: 0, whole: 0, blocks: 0, kept: 0, tris: 0, trisKept: 0, fallbacks: 0, dropped: '', ms: {} as Record<string, number>, size: [0, 0] };
+  readonly stats = { passes: 0, hidden: false, meshes: 0, hiders: 0, copies: 0, none: 0, whole: 0, blocks: 0, kept: 0, tris: 0, trisKept: 0, fallbacks: 0, copyMB: 0, dropped: '', ms: {} as Record<string, number>, size: [0, 0] };
   private pass: Pass | null = null;
   private job: Job | null = null;
   /** Meshes that changed after a pass: left out of the work from then on. */
@@ -707,6 +711,8 @@ export class OverviewSeen {
       if (rec.mode === 'copy') this.root.add((rec.copy = this.copyOf(m, rec, subsets)));
     }
     for (const rec of job.recs) rec.mesh.userData.ovSeen = rec.mode === 'whole' ? null : rec;
+    let bytes = 0;
+    for (const a of subsets.values()) bytes += a.array.byteLength;
     job.ms.copies = Math.round(performance.now() - t1);
     this.pass = { key: job.key, tested: job.recs, hiders: job.hiders };
     this.job = null;
@@ -722,10 +728,11 @@ export class OverviewSeen {
       trisKept: Math.round(s.trisKept),
       ms: job.ms,
       size: [job.test.W, job.test.H],
+      copyMB: Math.round(bytes / 1e5) / 10,
       dropped: '',
     });
     if (DEBUG)
-      console.info(`[ovseen] pass ${this.stats.passes} (${job.test.pyr ? 'hidden blocks too' : 'the frame only'}): ${job.recs.length} meshes tested (${job.hiders.length} hide others), ${job.blocks} blocks · copies ${s.copies}, none kept ${s.none}, whole ${s.whole} · blocks drawn ${s.kept} of ${job.recs.reduce((n, r) => n + r.count, 0)} · triangles as built ${Math.round(s.tris / 1e3)}k → ${Math.round(s.trisKept / 1e3)}k · depth ${job.test.W}×${job.test.H} · ms ${JSON.stringify(job.ms)}`);
+      console.info(`[ovseen] pass ${this.stats.passes} (${job.test.pyr ? 'hidden blocks too' : 'the frame only'}): ${job.recs.length} meshes tested (${job.hiders.length} hide others), ${job.blocks} blocks · copies ${s.copies}, none kept ${s.none}, whole ${s.whole} · blocks drawn ${s.kept} of ${job.recs.reduce((n, r) => n + r.count, 0)} · triangles as built ${Math.round(s.tris / 1e3)}k → ${Math.round(s.trisKept / 1e3)}k · copies' buffers ${(bytes / 1e6).toFixed(1)} MB · depth ${job.test.W}×${job.test.H} · ms ${JSON.stringify(job.ms)}`);
   }
 
   /** The depth picture of `hiders` from `cam` (W × H), read back: 4 bytes a pixel, the depth in the first three. */
