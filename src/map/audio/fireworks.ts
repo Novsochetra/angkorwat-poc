@@ -1,8 +1,11 @@
 import { NYE_TIMES, nyeSeconds, showSoon } from '../nye/clock';
 import { GROUND, LAKE_SHORE, RING } from '../nye/plan';
 import { burstAt, CROSS_POP, rocketsBetween, showScript, type BurstKind, type Rocket } from '../nye/show';
+import kitUrl from '../../../assets/sound/fireworks-kit.mp3?url';
 import { biquad, cleanup, glide, mulberry32, noise, range } from './dsp';
 import type { SoundEngine } from './engine';
+import { decode } from './footsteps';
+import { KIT, type KitPiece } from './_fwKit';
 import { makeOffThread } from './offThread';
 import { SHOUT_KEYS, shout, warmShouts } from './speech';
 import type { Ears } from './water';
@@ -10,7 +13,8 @@ import type { Ears } from './water';
 /**
  * New Year's Eve's fireworks, heard (AWP-35): played from the show's script (nye/show.ts `showScript`) on the real
  * clock (nye/clock.ts `nyeSeconds`), so what is heard matches what is seen on every device — on its own bus,
- * `fireworks` (the Sound settings' Fireworks slider, under "Around you"). Synthesized like the rest (no files):
+ * `fireworks` (the Sound settings' Fireworks slider, under "Around you"). Recorded pieces where we have them (below),
+ * the rest synthesized:
  *
  * - **the launch**: each rocket's whoosh as it climbs (a band of noise sweeping up), some a whistle (a sine gliding
  *   up, a little vibrato), from where it leaves the slope;
@@ -31,6 +35,21 @@ import type { Ears } from './water';
  *
  * `planSounds` is the scheduling alone (no Web Audio): what is heard when, for a span of show time; checks can call
  * it in node (see the bottom of this file).
+ *
+ * **The recordings** (December 2026, picked by the owner; all from Pixabay: `assets/sound/fireworks/`): cut by
+ * `node scripts/fireworks-kit.mjs` into one short file of pieces, `assets/sound/fireworks-kit.mp3` (its table
+ * `_fwKit.ts`), fetched 10 minutes before midnight (`loadFireworksKit`), and played in place of the synthesized
+ * sound once decoded (until then, or if it fails, the synthesized one):
+ *
+ * - the launch's **thump** (a mortar's "dum", from "The sound effect of a mortar attack on the battlefield": its two
+ *   blasts' first 0.7 s, under 320 Hz), under every launch; the whoosh stays synthesized, quieter;
+ * - the **whistle** (RA Music, "Firework blast & whistle"; Epic Stock Media, "Fireworks - bottle rockets whistling &
+ *   exploding": one rocket's whistle);
+ * - the **booms** (Doug Organ, "Fireworks - dramatic explosions": six far booms with their echo off the land),
+ *   slower and deeper for big bursts, the mortar's **rumble** under the big ones, a little synthesized crack on top;
+ * - the **crackles** (GFX Sounds, "Fireworks show - rockets exploding": its crackling, the booms cut away).
+ *
+ * The sizzles and the crowd stay synthesized (the owner: no crowd recording).
  */
 
 /** The speed of sound (m/s). */
@@ -43,6 +62,43 @@ const TAIL = 14;
 const LOOK_BACK = 12;
 /** Peak levels close by (before the bus volume). */
 const LEVEL = { boom: 0.62, crack: 0.3, launch: 0.07, whistle: 0.045, crackle: 0.16, sizzle: 0.05, shout: 0.34, murmur: 0.08, roar: 0.14 };
+/** The recorded pieces' levels close by (their peaks are −1 dBFS, −3 the rumble, crackles and whistles). */
+const KIT_LEVEL = { boom: 1.4, rumble: 0.8, crack: 0.5, thump: 0.4, whoosh: 0.5, whistle: 0.35, crackle: 0.4 };
+/** A piece starts this early (s), in the silence before it: an MP3 decoder may or may not keep the encoder's delay. */
+const KIT_LEAD = 0.03;
+
+const KIT_BOOMS: readonly KitPiece[] = ['boom1', 'boom2', 'boom3', 'boom4', 'boom5'];
+const KIT_THUMPS: readonly KitPiece[] = ['thump1', 'thump2'];
+const KIT_CRACKLES: readonly KitPiece[] = ['crackle1', 'crackle2', 'crackle3'];
+const KIT_WHISTLES: readonly KitPiece[] = ['whistle1', 'whistle2'];
+
+let kit: AudioBuffer | null = null;
+let kitLoading: Promise<boolean> | null = null;
+let kitWarned = false;
+
+/** Fetch and decode the recorded pieces once (on `ctx`); true once they are. Never rejects (fails to the synthesized sound). */
+export function loadFireworksKit(ctx?: BaseAudioContext): Promise<boolean> {
+  if (kit) return Promise.resolve(true);
+  kitLoading ??= (async () => {
+    try {
+      const r = await fetch(kitUrl);
+      if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+      kit = await decode(await r.arrayBuffer(), ctx);
+      console.info(`[map] fireworks: recordings ${kit.duration.toFixed(1)} s`);
+      return true;
+    } catch (e) {
+      if (!kitWarned) console.warn('[map] fireworks: could not load the recordings (synthesized sound meanwhile):', e);
+      kitWarned = true;
+      return false;
+    }
+  })().finally(() => {
+    kitLoading = null;
+  });
+  return kitLoading;
+}
+
+/** The recorded pieces are ready (else the sound is synthesized). */
+export const fireworksKitReady = (): boolean => !!kit;
 /** Full within `near`, −4.8 dB a doubling, silent at `reach` (m). */
 const REACH = { boom: [90, 3200], launch: [30, 900], crackle: [60, 1700], sizzle: [50, 1000], crowd: [25, 800] } as const;
 /** A sound this late (s: the page hitched past the look ahead) is still played, at once. */
@@ -189,6 +245,7 @@ export class FireworksSound {
       // the count is near: a page opened late must not make them at once, in a frame, as the count begins)
       const want = showSoon(600) && s < -1;
       if (want && !this.warm) makeOffThread(SHOUT_KEYS);
+      if ((want || this.active) && !kit) void loadFireworksKit(this.ctx);
       this.warm = want;
       if (!this.active) {
         this.offset = null;
@@ -241,16 +298,24 @@ export class FireworksSound {
   private play(p: PlannedSound, r: Rocket | null, at: number, side: number): void {
     switch (p.kind) {
       case 'launch':
-        if (r) this.whoosh(at, r.rise, LEVEL.launch * p.g, side, p.d);
+        if (!r) return;
+        if (kit) {
+          this.thump(at, KIT_LEVEL.thump * p.g, side, p.d, r.seed);
+          this.whoosh(at, r.rise, LEVEL.launch * KIT_LEVEL.whoosh * p.g, side, p.d);
+        } else this.whoosh(at, r.rise, LEVEL.launch * p.g, side, p.d);
         return;
       case 'whistle':
-        if (r) this.whistle(at, r.rise, LEVEL.whistle * p.g, side, p.d, r.seed);
+        if (!r) return;
+        if (kit) {
+          this.thump(at, KIT_LEVEL.thump * p.g, side, p.d, r.seed);
+          this.kitWhistle(at, KIT_LEVEL.whistle * p.g, side, p.d, r.seed);
+        } else this.whistle(at, r.rise, LEVEL.whistle * p.g, side, p.d, r.seed);
         return;
       case 'boom':
-        if (r) this.boom(at, LEVEL.boom * p.g, side, p.d, r);
+        if (r) (kit ? this.kitBoom(at, p.g, side, p.d, r) : this.boom(at, LEVEL.boom * p.g, side, p.d, r));
         return;
       case 'crackle':
-        if (r) this.crackle(at, LEVEL.crackle * p.g, side, p.d, r.seed);
+        if (r) (kit ? this.kitCrackle(at, KIT_LEVEL.crackle * p.g, side, p.d, r.seed) : this.crackle(at, LEVEL.crackle * p.g, side, p.d, r.seed));
         return;
       case 'sizzle':
         // (a comet's: its climb; a burst's: its trails)
@@ -272,7 +337,7 @@ export class FireworksSound {
   // ── Voices ────────────────────────────────────────────────────────────────
 
   /** A voice's way out on the fireworks bus: level, air, pan, the echo's send (returns its input). */
-  private out(level: number, side: number, d: number, nodes: AudioNode[]): GainNode {
+  private out(level: number, side: number, d: number, nodes: AudioNode[], echo = 1): GainNode {
     const ctx = this.ctx;
     const bus = this.e.bus.fireworks;
     const g = ctx.createGain();
@@ -281,11 +346,34 @@ export class FireworksSound {
     const pan = ctx.createStereoPanner();
     pan.pan.value = Math.max(-0.9, Math.min(0.9, side * 0.9));
     const send = ctx.createGain();
-    send.gain.value = wet(d);
+    send.gain.value = wet(d) * echo;
     g.connect(lp).connect(pan).connect(bus.dry);
     pan.connect(send).connect(bus.wet);
     nodes.push(g, lp, pan, send);
     return g;
+  }
+
+  /** One recorded piece at `t`, into `out`, at `rate` (slower: deeper and longer), scaled by `gain`. */
+  private piece(name: KitPiece, t: number, out: AudioNode, rate: number, gain: number, nodes: AudioNode[]): AudioBufferSourceNode {
+    const ctx = this.ctx;
+    const [at, len] = KIT[name];
+    const src = ctx.createBufferSource();
+    src.buffer = kit;
+    src.playbackRate.value = rate;
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g).connect(out);
+    src.start(Math.max(0, t - KIT_LEAD / rate), at - KIT_LEAD, len + 2 * KIT_LEAD);
+    nodes.push(src, g);
+    return src;
+  }
+
+  /** The launch's thump, recorded (a launch's and a whistle's). */
+  private thump(t: number, level: number, side: number, d: number, seed: number): void {
+    const nodes: AudioNode[] = [];
+    const out = this.out(level, side, d, nodes);
+    const src = this.piece(KIT_THUMPS[seed & 1], t, out, 0.85 + 0.3 * this.rnd(), 1, nodes);
+    cleanup(src, nodes);
   }
 
   /** The climb: a band of noise sweeping up as it goes, fading as it gets high. */
@@ -389,6 +477,52 @@ export class FireworksSound {
     rum.stop(t + 0.2 + 6 * big + 1);
     nodes.push(rum, rl, re);
     cleanup(rum, nodes);
+  }
+
+  /** A whistling rocket, recorded: one of the whistles, a little higher or lower each time. */
+  private kitWhistle(t: number, level: number, side: number, d: number, seed: number): void {
+    const nodes: AudioNode[] = [];
+    const out = this.out(level, side, d, nodes);
+    const src = this.piece(KIT_WHISTLES[(seed >> 2) & 1], t, out, 0.88 + 0.24 * this.rnd(), 1, nodes);
+    cleanup(src, nodes);
+  }
+
+  /**
+   * The burst, recorded: a far boom with its echo (slower, so deeper and longer, for a big, high one; the short one
+   * for the smallest), the mortar's rumble under the big ones, and the synthesized crack on top (the recordings are
+   * far off: close by, the charge's crack is heard first). The recordings hold their own echo: less of the reverb.
+   */
+  private kitBoom(t: number, g: number, side: number, d: number, r: Rocket): void {
+    const ctx = this.ctx;
+    const nodes: AudioNode[] = [];
+    const big = Math.min(1, Math.max(0, (r.size - 12) / 40)) * 0.6 + Math.min(1, Math.max(0, (r.by - 45) / 205)) * 0.4;
+    const out = this.out(KIT_LEVEL.boom * g, side, d, nodes, 0.45);
+    const name: KitPiece = big < 0.12 && (r.seed & 1) === 0 ? 'boom6' : KIT_BOOMS[(r.seed >>> 3) % KIT_BOOMS.length];
+    const rate = (1.18 - 0.36 * big) * (0.96 + 0.08 * this.rnd());
+    const src = this.piece(name, t, out, rate, 1, nodes);
+    const rum = big > 0.25 ? this.piece('rumble', t + 0.03, out, 0.9 + 0.2 * this.rnd(), (KIT_LEVEL.rumble / KIT_LEVEL.boom) * big, nodes) : null;
+    // (the crack: a short band of noise, its top taken by the air far off)
+    const n = ctx.createBufferSource();
+    n.buffer = noise('white');
+    const bp = biquad(ctx, 'bandpass', 900 - 400 * big, 0.7);
+    const ce = ctx.createGain();
+    ce.gain.value = 0;
+    ce.gain.setValueAtTime(((LEVEL.crack * KIT_LEVEL.crack) / KIT_LEVEL.boom) * (1.2 - 0.5 * big), t);
+    ce.gain.setTargetAtTime(0, t + 0.004, 0.05 + 0.1 * big);
+    n.connect(bp).connect(ce).connect(out);
+    n.start(t, this.rnd() * 4);
+    n.stop(t + 0.8);
+    nodes.push(n, bp, ce);
+    // (the rumble's piece is the longest: the nodes go when it ends, or the boom's when there is none)
+    cleanup(rum ?? src, nodes);
+  }
+
+  /** Crackles, recorded: one of the crackling pieces, a little faster or slower each time. */
+  private kitCrackle(t: number, level: number, side: number, d: number, seed: number): void {
+    const nodes: AudioNode[] = [];
+    const out = this.out(level, side, d, nodes);
+    const src = this.piece(KIT_CRACKLES[seed % KIT_CRACKLES.length], t, out, 0.9 + 0.25 * this.rnd(), 1, nodes);
+    cleanup(src, nodes);
   }
 
   /** Crackles: dozens of tiny snaps over a second or so, thinning out. */

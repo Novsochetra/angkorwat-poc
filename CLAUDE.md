@@ -284,7 +284,9 @@ checks, which file does what) is `docs/map-work/BRIEF.md`. Target look:
   show is near: the script `nye/show.ts`, `fireworks.ts`, `_fw*.ts`; a second show over the great lake for the
   lake stage's crowd, same clock and acts, `Rocket.site`, fired from barges `LAKE_BARGES`), the night-time hold
   22:30‥00:45 (main.ts `nightHeld`), the overlay, toasts and calendar entry (`nye/overlay.ts`,
-  `nye/event.ts`), the sound (`audio/fireworks.ts`, its own Fireworks volume). **Only
+  `nye/event.ts`), the sound (`audio/fireworks.ts`, its own Fireworks volume; the launch thump, whistles, booms and
+  crackles are recordings picked by the owner, `assets/sound/fireworks/`, cut into `assets/sound/fireworks-kit.mp3` by
+  `node scripts/fireworks-kit.mjs`, the sizzles and the crowd synthesized). **Only
   `nye/clock.ts` knows the date** (1 Jan 2027 00:00 ICT); where things stand is `nye/plan.ts`.
   **Hidden until launch**: `NYE_PUBLIC` in clock.ts is false, so the whole event shows only when the address asks
   (`nye=1` the real date, `nye=+2m`, `countdown=`, `fireworks=`, or a test link's `event=<code>`); flip it to open it to all.

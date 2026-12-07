@@ -7,6 +7,7 @@
 //   node scripts/nye-sound.mjs                       # screenshots/nye-sound/midnight.wav (−12‥+45 s) and finale.wav (430‥480 s)
 //   node scripts/nye-sound.mjs spans=-12:45,200:240  # others (show seconds, from:to)
 //   node scripts/nye-sound.mjs ears=lake              # heard from the lake's shore terrace (plan.ts `LAKE_VIEW`): lake-midnight.wav, …
+//   node scripts/nye-sound.mjs synth=1                # without the recordings (assets/sound/fireworks-kit.mp3): all synthesized
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createServer } from 'vite';
@@ -16,6 +17,7 @@ const root = resolve(import.meta.dirname, '..');
 const argv = Object.fromEntries(process.argv.slice(2).map((a) => [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]));
 const spans = (argv.spans ?? '-12:45,430:480').split(',').map((s) => s.split(':').map(Number));
 const lake = argv.ears === 'lake';
+const synth = argv.synth === '1';
 const names = (argv.spans ? spans.map(([a, b]) => `show${a}_${b}`) : ['midnight', 'finale']).map((n) => (lake ? `lake-${n}` : n));
 const out = resolve(root, 'screenshots/nye-sound');
 mkdirSync(out, { recursive: true });
@@ -30,9 +32,9 @@ page.on('console', (m) => m.type() === 'error' && console.log('[error]', m.text(
 await page.goto(`${base}/favicon.svg`);
 for (const [i, [from, to]] of spans.entries()) {
   const res = await page.evaluate(
-    async ({ from, to, lake }) => {
+    async ({ from, to, lake, synth }) => {
       const { SoundEngine } = await import('/src/map/audio/engine.ts');
-      const { FireworksSound } = await import('/src/map/audio/fireworks.ts');
+      const { FireworksSound, loadFireworksKit } = await import('/src/map/audio/fireworks.ts');
       const { warmShouts } = await import('/src/map/audio/speech.ts');
       const { LAKE_VIEW, VIEW } = await import('/src/map/nye/plan.ts');
       const { VOLUME_KEYS } = await import('/src/map/types.ts');
@@ -42,6 +44,7 @@ for (const [i, [from, to]] of spans.entries()) {
       const e = new SoundEngine(ctx, { seed: 2027 });
       e.setVolumes(Object.fromEntries(VOLUME_KEYS.map((k) => [k, 1])), true);
       while (!warmShouts(() => 1e9));
+      if (!synth && !(await loadFireworksKit(ctx))) throw new Error('the recordings did not load');
       const fw = new FireworksSound(e);
       // (by hand what `update` does on the live page: the ears at the crowd's view, facing the stage; the audio clock 0 = show second `from`)
       const v = lake ? LAKE_VIEW : VIEW;
@@ -75,7 +78,7 @@ for (const [i, [from, to]] of spans.entries()) {
       for (let j = 0; j < bytes.length; j += 0x8000) bin += String.fromCharCode(...bytes.subarray(j, j + 0x8000));
       return { rate, pcm: btoa(bin), played: { ...fw.played }, peak, line };
     },
-    { from, to, lake },
+    { from, to, lake, synth },
   );
   const data = Buffer.from(res.pcm, 'base64');
   const head = Buffer.alloc(44);
