@@ -661,7 +661,11 @@ export class OverviewSeen {
     const t0 = performance.now();
     // Each mesh's blocks (twins share their blocks: tested once).
     while (job.next < job.meshes.length) {
-      if (performance.now() - t0 > budget) return;
+      if (performance.now() - t0 > budget) {
+        job.ms.test = (job.ms.test ?? 0) + Math.round(performance.now() - t0);
+        job.ms.slices = (job.ms.slices ?? 1) + 1;
+        return;
+      }
       const m = job.meshes[job.next++];
       const count = m.count;
       const e = m.matrixWorld.elements;
@@ -683,7 +687,7 @@ export class OverviewSeen {
       const mode = kept.length > KEEP_ALL * count ? 'whole' : kept.length ? 'copy' : 'none';
       job.recs.push({ mesh: m, mode, kept, keptNear, count, copy: null, farFirst, content: contentOf(m) });
     }
-    job.ms.test = Math.round((job.ms.test ?? 0) + (performance.now() - t0));
+    job.ms.test = (job.ms.test ?? 0) + Math.round(performance.now() - t0);
     // (what hides others changed meanwhile, or a mesh tested: the work again, without it)
     for (const h of job.hiders)
       if (!sameContent(h.mesh, h.content) || shown(h.mesh, h.lod) !== h.shown) {
