@@ -4,6 +4,7 @@ import { VoxelBuilder } from '../../voxel/VoxelBuilder';
 import { buildVoxelMesh } from '../../voxel/VoxelMesh';
 import { ShadowGate } from '../cull';
 import { Frame } from '../landmarks/_prasatKit';
+import { thawMatrices } from '../matrices';
 import type { MapContext, MapFrame } from '../types';
 import { bananaHand } from '../veg/produce';
 import { bargeBoards, BLOOM, bougainvillea, DECK, gableEnd, gableRoof, jar, JAR, khmerGable, khmerHat, Local, mat, planks, POST, potPlant, tone, WALLS, type Hole, type Roof, type Tones } from '../village/_kit';
@@ -548,6 +549,8 @@ function buildDoors(fr: Frame, F: number): { object: Group; set(v: number): void
       const a = leafAngle(v);
       leaves[0].rotation.y = a;
       leaves[1].rotation.y = -a;
+      // (the hamlets' part is left out of the frame's matrix pass while nothing in it moves: main.ts `FROZEN`)
+      thawMatrices(object);
     },
   };
 }
@@ -733,6 +736,7 @@ function buildNet(fr: Frame, F: number): { object: Group; set(v: number): void }
       frontMesh.visible = e > 0.01;
       rollMesh.visible = e < 0.98;
       rollMesh.scale.set(1, 1 - 0.8 * e, 1 - 0.8 * e);
+      thawMatrices(rollMesh);
       if (!frontMesh.visible) return;
       // The front's points: from the top edge down `e` of the way to the floor, in folds, leaning out onto the floor at its foot.
       const a = fp.array as Float32Array;
