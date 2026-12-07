@@ -96,8 +96,8 @@ import type { MapFrame, MapPart } from './types';
  */
 
 /** The parts whose still voxel meshes are tested ({@link OverviewSeen.candidate} picks the meshes). */
-const isPart = (name: string) => ['terrain', 'vegetation', 'path', 'jungle', 'hamlet'].includes(name) || name.startsWith('landmark:');
-/** The parts whose solid blocks hide others (the hamlets' toggles change with the clock: theirs never do). */
+const isPart = (name: string) => ['terrain', 'vegetation', 'path', 'jungle', 'camps', 'hamlet'].includes(name) || name.startsWith('landmark:');
+/** The parts whose solid blocks hide others (not the hamlets', whose toggles change with the clock, nor the camps' with their swing). */
 const hidesIn = (name: string) => ['terrain', 'path', 'jungle'].includes(name) || name.startsWith('landmark:');
 /** Families that never hide others: the trees' (their crowns let the land behind show through gaps thinner than a pixel). */
 const SEE_THROUGH = new Set(['mapLeaf', 'mapBark', 'petal']);
@@ -401,6 +401,8 @@ export class OverviewSeen {
   private time = 0;
   /** The work is to be done (again), once things have settled. */
   private wanted = true;
+  /** Frames seen so far (the first is drawn under the loading screen: the work is done at once then). */
+  private frames = 0;
   private readonly hooked = new WeakSet<InstancedMesh>();
   private readonly proxies = new Map<InstancedMesh, InstancedMesh>();
 
@@ -430,6 +432,7 @@ export class OverviewSeen {
   /** Once a frame, after the parts' updates (the camera placed, the land's and trees' shapes picked). */
   update(f: MapFrame): void {
     this.time += f.dt;
+    this.frames++;
     const cam = this.env.camera;
     const key = this.viewKey();
     if (key !== this.seenKey) {
@@ -442,11 +445,14 @@ export class OverviewSeen {
     if (this.job && this.job.key !== key) this.job = null;
     if (this.pass && this.pass.key !== key) this.drop('view');
     else if (this.pass && resting) this.check(this.pass);
-    if (!this.pass && !this.job && resting && this.wanted && (this.env.shot || this.stats.passes === 0 || this.time - this.settled >= SETTLE)) this.job = this.start(key);
+    if (!this.pass && !this.job && resting && this.wanted && (this.env.shot || this.frames === 1 || this.time - this.settled >= SETTLE)) this.job = this.start(key);
+    // (the first frame, under the loading screen, not resting — the story opens the first visit —: the depth picture's
+    // shaders compiled now all the same, not in the middle of play)
+    if (this.frames === 1 && !this.job && !this.pass) this.warm();
     if (this.job) {
       try {
-        // (at once: in a shot, and the first time — under the loading screen; else a share of each frame)
-        this.work(this.job, this.env.shot || this.stats.passes === 0 ? Infinity : SLICE_MS);
+        // (at once: in a shot, and on the first frame — under the loading screen; else a share of each frame)
+        this.work(this.job, this.env.shot || this.frames === 1 ? Infinity : SLICE_MS);
       } catch (e) {
         console.error('[ovseen] failed (every mesh draws whole from now on):', e);
         this.job = null;
@@ -552,6 +558,24 @@ export class OverviewSeen {
     const before = inner ? inner.before : m.onBeforeRender;
     const after = inner ? inner.after : m.onAfterRender;
     return (before === FACING.before && after === FACING.after) || (before === FACING.plain.before && after === FACING.plain.after);
+  }
+
+  /** The depth picture's shaders compiled (a picture of 4 × 4 pixels of what hides others), if hidden blocks are found. */
+  private warm(): void {
+    if (!findHidden()) return;
+    try {
+      const hiders: Hider[] = [];
+      for (const p of this.env.parts()) {
+        if (!hidesIn(p.name)) continue;
+        p.object.traverse((o) => {
+          const m = o as InstancedMesh;
+          if (this.candidate(m) && !SEE_THROUGH.has(familyOf(m)!) && !m.name.endsWith(':plain')) hiders.push({ mesh: m, lod: null, content: contentOf(m), shown: true });
+        });
+      }
+      if (hiders.length) this.drawDepth(this.env.renderer, this.env.camera, hiders, 4, 4);
+    } catch (e) {
+      console.warn('[ovseen] the depth picture\'s shaders:', e);
+    }
   }
 
   /** The work begins: the meshes, the rest view and, if hidden blocks are found, the depth picture (one frame). */
