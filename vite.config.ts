@@ -3,6 +3,7 @@ import { defineConfig, loadEnv } from 'vite';
 import { feedbackPlugin } from './src/feedback/vitePlugin.ts';
 import { wallpaperPlugin } from './src/map/dev/wallpaperPlugin.ts';
 import { seoPlugin } from './src/seo/vitePlugin.ts';
+import { supportersPlugin } from './src/supporters/vitePlugin.ts';
 
 export default defineConfig(({ mode }) => ({
   base: './',
@@ -14,6 +15,8 @@ export default defineConfig(({ mode }) => ({
     wallpaperPlugin(),
     // Search and share tags for the world map (SITE_URL in .env: the site's address).
     seoPlugin(loadEnv(mode, import.meta.dirname, '').SITE_URL),
+    // The arcade's supporters for the About page: read at build into supporters.json (the dev server answers it live).
+    supportersPlugin(),
   ],
   build: {
     target: 'es2022',

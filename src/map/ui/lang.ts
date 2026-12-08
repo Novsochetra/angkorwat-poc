@@ -166,12 +166,16 @@ const WORDS = {
   // (game pad: its press on "Buy me a coffee" cannot open a new tab — a browser opens one only from a click, a tap or a
   // key —, so the card stays and says so: ui/ask.ts, _support.ts)
   supportPadLink: { km: 'កម្មវិធីរុករកបើកទំព័រនេះបាន លុះត្រាតែអ្នកចុចដោយកណ្ដុរ ឬប៉ះលើអេក្រង់៖ សូមចុចប៊ូតុងពណ៌មាស ឬចូលទៅកាន់ {url}', en: 'Your browser opens this page only from a click or a tap: click the gold button, or visit {url}' },
-  // The supporters on the About page (the names and tiers: supporters.ts; a name gets there with a coffee):
+  // The supporters on the About page: the arcade's list, by tier (src/supporters/list.ts; ui.ts `supportersHtml`).
   supporters: { km: 'អ្នកគាំទ្រ', en: 'Supporters' },
-  supportersNote: { km: 'សូមអរគុណ! ពួកគាត់ជួយឱ្យពិភពនេះបន្តរីកចម្រើន', en: 'Thank you! They help this world keep growing' },
+  supportersNote: { km: 'សូមអរគុណ! ពួកគាត់ជួយឱ្យហ្គេមទាំងអស់លេងបានដោយឥតគិតថ្លៃ', en: 'Thank you! They keep every game free' },
+  // (no list could be read: offline, say)
+  supportersAll: { km: 'សូមអរគុណដល់អ្នកទាំងអស់គ្នា ដែលជួយឱ្យហ្គេមទាំងអស់លេងបានដោយឥតគិតថ្លៃ', en: 'Thank you to everyone who keeps every game free' },
   supportersNone: { km: 'មិនទាន់មានអ្នកគាំទ្រនៅឡើយទេ', en: 'No supporters yet' },
-  supportersInvite: { km: 'ចង់ឱ្យឈ្មោះអ្នកនៅទីនេះទេ? ទិញកាហ្វេមួយកែវឱ្យខ្ញុំ ហើយសរសេរឈ្មោះអ្នកមកជាមួយ', en: 'Want your name here? Buy me a coffee and write your name with it' },
-  supportersFirst: { km: 'សូមធ្វើជាឈ្មោះដំបូងនៅទីនេះ៖ ទិញកាហ្វេមួយកែវឱ្យខ្ញុំ ហើយសរសេរឈ្មោះអ្នកមកជាមួយ', en: 'Be the first name here: buy me a coffee and write your name with it' },
+  supportersInvite: { km: 'ចង់ឱ្យឈ្មោះអ្នកនៅទីនេះទេ?', en: 'Want your name here?' },
+  supportersFirst: { km: 'សូមធ្វើជាឈ្មោះដំបូងនៅទីនេះ។', en: 'Be the first name here.' },
+  // ({link}: the arcade's supporters page, where a supporter types their name)
+  supportersAt: { km: 'ក្លាយជាអ្នកគាំទ្រនៅ {link}', en: 'Become a supporter at {link}' },
   // (gifts of a tier made without a name, under its names)
   supportersAnon: { km: '+ អនាមិក {n} នាក់', en: '+ {n} anonymous' },
   // (the sound on / off switch, first in the settings' sound part: ui.ts)

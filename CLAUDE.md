@@ -110,11 +110,16 @@ checks, which file does what) is `docs/map-work/BRIEF.md`. Target look:
   its gold "Buy me a coffee" opens `SUPPORT_URL` (`src/map/ui/credits.ts`)
   in a new tab; the same button tops the About page. Credits: the heart
   opens the settings panel on its About tab; the names are `credits.ts`
-  (`uistate=credits` in shots). Supporters: this game's own list (the
-  arcade's, which Steel & Dust reads, is another), on the About page by tier
-  (Diamond $25, Gold $10, Silver $5, Bronze; amounts never shown): a new
-  supporter is a line in `src/map/ui/supporters.ts` `SUPPORTERS`
-  (`supporters=demo|0` in shots). Cards that ask ("Back to the map?", the
+  (`uistate=credits` in shots). Supporters give to the platform, not to one
+  game: the About page shows **the arcade's list** (`fighting-games`'
+  `api/supporters`, the one Steel & Dust reads; names are typed on
+  khmerarcade.games/supporters, none are kept here), by tier, amounts never
+  shown. The arcade's API refuses another site's page, so the build copies
+  the list into `supporters.json` (`src/supporters/vitePlugin.ts`; live on
+  the dev server) and the page reads that when the settings first open
+  (`src/supporters/list.ts`, `ui/supporters.ts`): a new supporter shows after
+  the next build (`VITE_SUPPORTERS_URL` reads an address live first). Shots
+  read nothing: `supporters=demo|0|live`. Cards that ask ("Back to the map?", the
   coffee) are `ui/ask.ts`, their look `.mu-ask` in `ui/map.css`.
 - Settings panel (the gear): five tabs, one page each, so it is only as tall
   as the page you are on and the map stays in view. **General** (language,
