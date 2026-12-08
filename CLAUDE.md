@@ -110,7 +110,11 @@ checks, which file does what) is `docs/map-work/BRIEF.md`. Target look:
   its gold "Buy me a coffee" opens `SUPPORT_URL` (`src/map/ui/credits.ts`)
   in a new tab; the same button tops the About page. Credits: the heart
   opens the settings panel on its About tab; the names are `credits.ts`
-  (`uistate=credits` in shots). Cards that ask ("Back to the map?", the
+  (`uistate=credits` in shots). Supporters: this game's own list (the
+  arcade's, which Steel & Dust reads, is another), on the About page by tier
+  (Diamond $25, Gold $10, Silver $5, Bronze; amounts never shown): a new
+  supporter is a line in `src/map/ui/supporters.ts` `SUPPORTERS`
+  (`supporters=demo|0` in shots). Cards that ask ("Back to the map?", the
   coffee) are `ui/ask.ts`, their look `.mu-ask` in `ui/map.css`.
 - Settings panel (the gear): five tabs, one page each, so it is only as tall
   as the page you are on and the map stays in view. **General** (language,

@@ -166,6 +166,14 @@ const WORDS = {
   // (game pad: its press on "Buy me a coffee" cannot open a new tab — a browser opens one only from a click, a tap or a
   // key —, so the card stays and says so: ui/ask.ts, _support.ts)
   supportPadLink: { km: 'កម្មវិធីរុករកបើកទំព័រនេះបាន លុះត្រាតែអ្នកចុចដោយកណ្ដុរ ឬប៉ះលើអេក្រង់៖ សូមចុចប៊ូតុងពណ៌មាស ឬចូលទៅកាន់ {url}', en: 'Your browser opens this page only from a click or a tap: click the gold button, or visit {url}' },
+  // The supporters on the About page (the names and tiers: supporters.ts; a name gets there with a coffee):
+  supporters: { km: 'អ្នកគាំទ្រ', en: 'Supporters' },
+  supportersNote: { km: 'សូមអរគុណ! ពួកគាត់ជួយឱ្យពិភពនេះបន្តរីកចម្រើន', en: 'Thank you! They help this world keep growing' },
+  supportersNone: { km: 'មិនទាន់មានអ្នកគាំទ្រនៅឡើយទេ', en: 'No supporters yet' },
+  supportersInvite: { km: 'ចង់ឱ្យឈ្មោះអ្នកនៅទីនេះទេ? ទិញកាហ្វេមួយកែវឱ្យខ្ញុំ ហើយសរសេរឈ្មោះអ្នកមកជាមួយ', en: 'Want your name here? Buy me a coffee and write your name with it' },
+  supportersFirst: { km: 'សូមធ្វើជាឈ្មោះដំបូងនៅទីនេះ៖ ទិញកាហ្វេមួយកែវឱ្យខ្ញុំ ហើយសរសេរឈ្មោះអ្នកមកជាមួយ', en: 'Be the first name here: buy me a coffee and write your name with it' },
+  // (gifts of a tier made without a name, under its names)
+  supportersAnon: { km: '+ អនាមិក {n} នាក់', en: '+ {n} anonymous' },
   // (the sound on / off switch, first in the settings' sound part: ui.ts)
   soundOn: { km: 'បើកសំឡេង', en: 'Sound on' },
   stSkip: { km: 'រំលង', en: 'Skip' },

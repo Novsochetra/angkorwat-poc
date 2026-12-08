@@ -9,6 +9,7 @@ import { PHONE } from '../graphics';
 import { createSupportCard } from './_support';
 import { createTabs, type TabDef } from './_tabs';
 import { CREDITS, SUPPORT_URL } from './credits';
+import { DEMO_SUPPORTERS, SUPPORTERS, TIERS, supporterGroups } from './supporters';
 import { ICON } from './icons';
 import { lang, num, onLang, placeText, setLang, t, type WordKey } from './lang';
 import { framed, setSteppedVars } from './shape';
@@ -561,11 +562,27 @@ export function createMapUI(root: HTMLElement, places: PlaceDef[], h: MapUIHandl
   const fillFlyNote = () => (flyNote.textContent = t(touchUse ? 'easyFlyNoteTouch' : 'easyFlyNote'));
   /**
    * The About page: support the game (its gold coffee button), our story (a
-   * button to watch it again), then the credits (credits.ts) under their own
-   * line. Written again with the words (`fillWords`), so the frames' layers
-   * are written in, as framed() would add them, and the story button is
-   * heard through the panel (below).
+   * button to watch it again), the supporters by tier (supporters.ts) and
+   * the credits (credits.ts), each under their own line. Written again with
+   * the words (`fillWords`), so the frames' layers are written in, as
+   * framed() would add them, and the story button is heard through the panel
+   * (below).
    */
+  const supporterList = params.get('supporters') === 'demo' ? DEMO_SUPPORTERS : params.get('supporters') === '0' ? [] : SUPPORTERS;
+  /** A name a supporter wrote: as text, never as markup, Khmer letters in the Khmer font. */
+  const supporterName = (name: string) => `<p class="mu-cr-line"><span lang="${/[\u1780-\u17ff]/.test(name) ? 'km' : 'en'}">${esc(name)}</span></p>`;
+  /** "Supporters": a thank-you, each tier's gem and names (who gave without a name counted under them), then how to get a name here. */
+  function supportersHtml(): string {
+    const l = lang();
+    const groups = supporterGroups(supporterList);
+    const tiers = groups
+      .map((g) => {
+        const anon = g.anonymous ? `<p class="mu-cr-line mu-sp-anon"><small>${esc(t('supportersAnon', { n: num(g.anonymous) }))}</small></p>` : '';
+        return `<div class="mu-set-group mu-sp-tier" data-tier="${g.tier}" role="group"><h3>${ICON.diamond}<span>${TIERS.find((tier) => tier.id === g.tier)!.name[l]}</span></h3>${g.names.map(supporterName).join('')}${anon}</div>`;
+      })
+      .join('');
+    return `<div class="mu-set-sub"><h4>${t('supporters')}</h4></div><div class="mu-sp"><p class="mu-set-note">${t(groups.length ? 'supportersNote' : 'supportersNone')}</p>${tiers}<p class="mu-set-note mu-sp-invite">${t(groups.length ? 'supportersInvite' : 'supportersFirst')}</p></div>`;
+  }
   function fillAbout(): void {
     const l = lang();
     const support = `<div class="mu-cr-sup mu-frame mu-sm"><span class="mu-bg"></span>
@@ -574,7 +591,7 @@ export function createMapUI(root: HTMLElement, places: PlaceDef[], h: MapUIHandl
     const story = `<div class="mu-set-row">
         <span id="mu-story-l"><span>${t('stStory')}</span><small>${t('stStoryNote')}</small></span>
         <button type="button" class="mu-watch mu-story-go mu-frame mu-sm" aria-describedby="mu-story-l"><span class="mu-bg"></span><span class="mu-focus"></span>${ICON.play}<span>${t('stWatch')}</span></button></div>`;
-    aboutPage.innerHTML = support + story + `<div class="mu-set-sub"><h4>${t('credits')}</h4></div>` + CREDITS.map(
+    aboutPage.innerHTML = support + story + supportersHtml() + `<div class="mu-set-sub"><h4>${t('credits')}</h4></div>` + CREDITS.map(
       (g) =>
         `<div class="mu-set-group" role="group"><h3>${g.head[l]}</h3>${g.lines
           .map((c) => `<p class="mu-cr-line">${c.name ? `<span lang="en">${c.name}</span>` : ''}${c.note ? `<small>${c.note[l]}</small>` : ''}</p>`)

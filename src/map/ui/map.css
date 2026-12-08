@@ -1833,6 +1833,58 @@
   opacity: 0.35;
 }
 
+/* The supporters (supporters.ts, ui.ts `supportersHtml`): under their own line on the About page, a thank-you,
+ * then each tier's heading with a cut gem in its colour (the arcade's metals and diamond blue) over its names. */
+.mu-sp > .mu-set-note:first-child {
+  margin-left: 0;
+}
+
+.mu-sp-tier {
+  --mu-tier: var(--mu-gold-hi);
+}
+
+.mu-sp-tier[data-tier='diamond'] {
+  --mu-tier: #8fdcff;
+}
+
+.mu-sp-tier[data-tier='silver'] {
+  --mu-tier: #d9dfea;
+}
+
+.mu-sp-tier[data-tier='bronze'] {
+  --mu-tier: #e0a06a;
+}
+
+.mu-settings .mu-sp-tier h3 {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--px));
+  margin-top: calc(12 * var(--px));
+  color: var(--mu-tier);
+  opacity: 1;
+}
+
+.mu-sp-tier h3 .mu-icon {
+  flex: none;
+  width: calc(12 * var(--px));
+  height: calc(12 * var(--px));
+  filter: drop-shadow(0 0 calc(3 * var(--px)) color-mix(in srgb, var(--mu-tier) 60%, transparent));
+}
+
+.mu-sp-tier .mu-cr-line {
+  margin-bottom: calc(5 * var(--px));
+  overflow-wrap: anywhere;
+}
+
+.mu-sp-anon small {
+  margin-top: 0;
+}
+
+.mu-sp-invite {
+  margin: calc(10 * var(--px)) 0 calc(2 * var(--px));
+  color: var(--mu-ink2);
+}
+
 /* ── Hint ───────────────────────────────────────────────────────────────── */
 
 .mu-hint {
