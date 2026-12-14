@@ -3,6 +3,8 @@
 - Checks: `npm run typecheck`, `npm run build`, `npm run playtest` (headless play test),
   `npm run perf` (the world map's frame cost per view and graphics level, on the
   GPU: `scripts/perf.mjs`; `only=`, `levels=low,medium,phone`, `ablate=<part>`, `out=`).
+- `npm run mergecheck` checks the land's joined faces against its blocks (made-up blocks and the
+  whole low-build land: `scripts/merge-check.mjs`).
 - `npm run movecheck` plays fence joining and move mode in a headless browser on the CPU (≈ 10 min;
   `scripts/movecheck.mjs`, its pictures in `screenshots/`).
 - `npm run shots -- name="@game.html?shot=1&…"` renders a page headlessly into
@@ -198,7 +200,10 @@ checks, which file does what) is `docs/map-work/BRIEF.md`. Target look:
   also tested on the box round its blocks (`shortView.ts` `BOX_CUT`, `boxcut`); people's things and animals under
   1.5 px or out of view are not drawn (`thingscull`, `animalpx`), the glider ramps spot by spot (`rampcull`), the
   jungle sites' built blocks leave the overview at rest (`canopyhide`); the floating village's still blocks are
-  24 pieces, each culled on its box (`village/index.ts` `stillInPieces`, `villagepieces=0`).
+  24 pieces, each culled on its box (`village/index.ts` `stillInPieces`, `villagepieces=0`). On the low build the
+  land's grass and rock blocks draw as joined faces, a quad over many blocks with each block's colour and speckle
+  worked out per pixel (`voxel/mergedFaces.ts`, `terrain/merged.ts`, materials.ts `VOX_MERGED`; while the shadows
+  are still: low, medium), their blocks out of the picture but casting, walking, picked (`landmerge=0`).
 - The Dev panel on the live site (`?dev=1` once: kept in this browser, localStorage `angkor-dev`; `?dev=0` off;
   `src/map/devFlag.ts`, `src/map/devPanel.ts`, loaded only when on): a "DEV" button on the left opens it. Now: each
   map part shown or hidden, "Only land + water", the sun's shadows, the freeze box. After a reload (kept): shadow
@@ -260,8 +265,9 @@ checks, which file does what) is `docs/map-work/BRIEF.md`. Target look:
 - Graphics is a setting (auto, low, medium, high, max: what each draws is in
   `src/map/graphics.ts`; it changes live); add `graphics=<level>` to a shot
   (auto is medium in shots), `phone=1` to act as a phone (auto starts on
-  low; 60 frames a second while the phone keeps up, an even 30 when not,
-  60 tried again later: graphics.ts `PhoneFrameRate`; the Battery saver
+  low; 60 frames a second while the phone keeps up; when not, first 60 at
+  0.8 of its resolution, then an even 30, each tried back later: graphics.ts
+  `PhoneFrameRate`, `phonelean=<0.5‥0.95>|0`; the Battery saver
   holds 30; `fps=30|60` holds one in a check).
 - Weather is a setting too (by season — dry December–April —, clear, rainy,
   stormy, and snow: a dream, only when picked; flakes and the white cover in

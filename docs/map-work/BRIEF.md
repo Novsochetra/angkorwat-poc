@@ -3148,7 +3148,9 @@ turns the saver on, `fps=30|60` holds a cap). A phone (the saver shows there
 too) draws 60 while it keeps up and an even 30 when it does not
 (`PhoneFrameRate`, `window.__phoneRate`): a try at 60 is left alone for its
 first 8 s (iOS raises the GPU's clock only after a few seconds of full load),
-then two 3 s windows in a row under 42 frames a second drop it to 30 (after
+then two 3 s windows in a row under 42 frames a second first keep 60 at 0.8
+of the resolution (`phonelean=<0.5‥0.95>`, `0` skips the step; back to full
+after 60 s of frames with none slow), and two more drop it to 30 (after
 the level's own resolution, as auto's watch); at 30 it tries 60 again after
 30 s of frames (a try dropped as soon as it could be doubles the wait, up to
 5 min), and at once when roaming starts or ends (a walk draws about half the
@@ -3927,6 +3929,85 @@ phone's night overview: 1.66 → 1.63 ms (the fragment work 1.00 → 0.88).
 Shadow redraws (the whole still map drawn each frame): the shadow pass's
 fragment work 0.48 ms with a colour byte, 0.38 depth only, 0.25 at 1024²
 (its vertex work ≈ 1.3 ms in all: the casters).
+
+### Joined land faces and the phone's resolution step (December 2026)
+
+On the low build (a phone, and auto's first level there) the land is the
+biggest share of a frame's triangles: every grass and rock block a box of 12,
+even where a hundred of them make one flat field. Now its visible faces are
+**joined**: the faces of one family that lie in one plane, side by side on the
+block grid, become one quad (a greedy rectangle over a top or a bottom, a run
+along a side), and the fragment program works out, per pixel, which block the
+pixel lies in and gives it that block's colour, its speckle and the bevel's
+shading exactly as the block drew them (`voxel/mergedFaces.ts` joins,
+`terrain/mergeLay.ts` picks the land's families, `terrain/merged.ts` the part's
+meshes; materials.ts `voxelMergedMaterial`, define `VOX_MERGED` over
+`VOX_PLAIN`).
+
+- **What a quad carries.** A vertex has its position, its normal (bytes) and
+  its quad's number; the quad's rectangle, its cells across and along, its
+  first cell and its kind (top, ±x, ±z, bottom) are two texels of a float
+  texture (`uVoxMQuads`), each cell's colour and height one texel of another
+  (`uVoxMData`, 1024 wide). The vertex program reads its quad's texels once and
+  hands them on flat; the fragment program finds the cell from the world point
+  and reads one texel. The JS copies are let go once on the GPU (`onUpload`),
+  and a lost WebGL context draws the blocks again (`MergedLand.lost`).
+- **Keep the normal attribute.** A lit three.js mesh without a `normal`
+  attribute is compiled with `flatShading` (WebGLPrograms), the normal taken
+  from screen derivatives: the cliffs came out ≈ 4 % darker and noisy. The
+  quads keep one (3 bytes a vertex).
+- **The blocks stay.** The land's InstancedMeshes keep casting shadows (the
+  still shadows are drawn from them), the walk map, picks and bug reports read
+  them; only layer 0 leaves them out of the picture (as the overview's
+  `OverviewHide`). The quads cast nothing (`userData.noCast`, cull.ts
+  `ShadowGate`). So it is on only while the shadows are still (low, medium):
+  with moving shadows the blocks would draw twice.
+- **Seen first.** Each family is one mesh: the quads of blocks the overview's
+  camera can see first, then the rest, and at rest the overview draws only the
+  first (`drawRange`, `userData.seenIndex`), as `overviewSeen` did for the
+  blocks. The short view and the box cut test its bounding box
+  (shortView.ts).
+- **Pinholes gone.** Joined quads are pushed out by 1/10,000 of their distance
+  so a quad's edge never leaves a hair of sky where three blocks meet (a
+  T-junction); the blocks' own corners had such pinholes in the overview, and
+  the joined land closes them (most of the ≈ 1,000 pixels that differ in an
+  844 × 390 overview). A walk's picture is bit for bit the blocks'.
+- **Numbers** (the whole low land): 235,058 blocks, 347,752 visible faces,
+  134,078 quads. GPU memory ≈ 10 MB of vertices and indices, 4.3 MB of quads'
+  texels, 5.6 MB of cells' texels; no JS copies kept. Joining them costs
+  ≈ 0.37 s of the build workers' time for the whole land (packing it costs
+  about the same), spread over the workers.
+
+  The phone level (`npm run perf -- levels=phone`, 844 × 390), before → after:
+
+  | view | draws | triangles |
+  |---|---|---|
+  | overview | 440 → 415 | 2.07 → 1.61 M (the land 0.58 → 0.18 M) |
+  | night | 440 → 415 | 2.08 → 1.62 M |
+  | hang (gliding) | 427 → 405 | 1.92 → 1.47 M |
+  | east | 270 → 256 | 1.34 → 0.98 M |
+  | market | 146 → 139 | 0.95 → 0.76 M |
+  | paddies | 177 → 173 | 0.71 → 0.60 M |
+  | village | 197 → 189 | 0.68 → 0.53 M |
+  | kulen | 114 → 109 | 0.46 → 0.32 M |
+
+  The shadow pass is the same (the blocks cast, 0.47 M); the run's frame times
+  were SwiftShader's (the CPU), not a phone's: measure those on the phone.
+- **Check it**: `npm run mergecheck` (scripts/merge-check.mjs) joins made-up
+  blocks (columns of uneven heights, stacked strata, rocks of any size, off the grid) and the whole low land,
+  then plays the shader's arithmetic in JS at points over every quad: each must
+  name its own block and point, every quad face outward with its normal, the
+  seen ones first, and the quads' area must equal the faces'. `landmerge=0`
+  draws the blocks (also a Dev switch).
+
+**The phone's resolution step.** A phone that cannot keep 60 used to drop to
+an even 30 at once. Now it first keeps 60 with the scene drawn at 0.8 of its
+resolution (graphics.ts `PhoneFrameRate.lean`, main.ts `holdRatio`; kept as
+`lean` in `angkor-map-phone-fps`), back to full after 60 s of frames with none
+slow, and only two more slow windows drop it to 30 (from 30 it tries the lean
+60 first). It saves only the fragment share of a frame (≈ 1/3 of a phone's GPU
+time, the rest vertices and tiling: about 12 % of it), so it helps a phone near
+the edge, not one far from it. `phonelean=<0.5‥0.95>` sets the step, `0` skips it.
 
 ### Memory on a phone
 

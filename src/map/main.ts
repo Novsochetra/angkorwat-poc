@@ -1133,7 +1133,10 @@ function enter(): void {
  * A ratio that proved too slow waits a minute before it is tried again, twice
  * as long each time it fails again (up to ten minutes: no see-sawing).
  * That is the medium graphics level's `auto`; the others hold one ratio
- * (graphics.ts: the screen's on high and max, 1 on low).
+ * (graphics.ts: the screen's on high and max, 1 on low), but a phone too slow
+ * at 60 a second holds 0.8 of it before it goes to 30 (graphics.ts
+ * `PhoneFrameRate`: a soft stretch of a whole picture, smoother than half the
+ * frames).
  *
  * The Resolution setting (resolution.ts) overrides all of it: a picked size
  * is a share of the screen's own width, held whatever the frames do. A whole
@@ -1176,7 +1179,8 @@ function holdRatio(force = false): boolean {
     if (force || view.canvas !== view.scene || view.pixelated) setRatio(res.ratio, true);
     return false;
   }
-  const ratio = pick !== 'auto' ? pick * screenRatio() : typeof want === 'number' ? Math.min(MAX_RATIO, want) : MAX_RATIO;
+  // (a phone too slow at 60 draws its level's resolution a step lower before it goes to 30: graphics.ts `PhoneFrameRate`)
+  const ratio = pick !== 'auto' ? pick * screenRatio() : (typeof want === 'number' ? Math.min(MAX_RATIO, want) : MAX_RATIO) * phoneRate.scale;
   setRatio(ratio, force);
   res.ceiling = MAX_RATIO;
   res.time = res.frames = res.slow = 0;
@@ -1414,6 +1418,7 @@ if (shot) {
       else if (phoneRate.watch(raw, settled)) {
         autoWatch.reset();
         res.time = res.frames = res.slow = 0;
+        holdRatio();
       }
       // (a phone at its lowest, on Auto, at 30 a second and still slower on the ground: Short view, once)
       const mayShort = PHONE && settings.graphics === 'auto' && graphicsNow.level === 'low' && !settings.shortView && frameCap.fps === 30 && roaming && (roam?.mode === 'walk' || roam?.mode === 'boat');

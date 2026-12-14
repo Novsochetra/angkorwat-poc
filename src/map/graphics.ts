@@ -1,5 +1,5 @@
 import { BufferAttribute, DepthFormat, DepthTexture, GreaterEqualCompare, Group, InstancedBufferAttribute, InstancedMesh, LessEqualCompare, LinearFilter, NearestFilter, PCFShadowMap, RedFormat, UnsignedByteType, UnsignedIntType, Vector3, VSMShadowMap, WebGLRenderTarget, type BufferGeometry, type Camera, type Light, type LightShadow, type Material, type Mesh, type Object3D, type PerspectiveCamera, type WebGLRenderer } from 'three';
-import { VOXEL_MATERIALS, voxelPlainMaterial, voxelRimMaterial, type VoxelMaterialKey, type VoxelMaterialSpec } from '../voxel/materials';
+import { VOXEL_MATERIALS, voxelMergedMaterial, voxelPlainMaterial, voxelRimMaterial, type VoxelMaterialKey, type VoxelMaterialSpec } from '../voxel/materials';
 import { openSidesIndex, unitVoxelGeometry } from '../voxel/VoxelMesh';
 import { devChoice, devPick } from './devFlag';
 import { sceneHeight } from './resolution';
@@ -131,6 +131,11 @@ export function setGraphics(level: GraphicsLevel, scene: Object3D): void {
   const painted = new Map<Material, InstancedMesh>();
   scene.traverse((o) => {
     const mesh = o as InstancedMesh;
+    // (the land's joined faces: their material's variant made again if the material was, e.g. by the snow; terrain/merged.ts)
+    if (mesh.userData?.voxMerged) {
+      mesh.material = voxelMergedMaterial(mesh.material as Material);
+      return;
+    }
     const shape = mesh.userData?.voxelShape as { segments: number; flat: boolean } | undefined;
     if (!mesh.isInstancedMesh || !shape || !mesh.material || Array.isArray(mesh.material)) return;
     // (its own material again, if it wore its rim variant, then its plain one)
@@ -766,8 +771,12 @@ const RATE_KEY = 'angkor-map-phone-fps';
 const SETTLE = 8;
 /** After that, judged in windows of this many seconds. */
 const WINDOW = 3;
-/** Two windows in a row under this many frames a second drop to 30. */
+/** Two windows in a row under this many frames a second drop to 30 (or first to {@link LEAN}). */
 const KEEP = 42;
+/** The share of its resolution a phone too slow at 60 draws the scene at before it goes to 30 ({@link PhoneFrameRate}; `phonelean=`, 0: none). */
+const LEAN = ((v) => (v === '0' ? 1 : Number(v) >= 0.5 && Number(v) < 1 ? Number(v) : 0.8))(devPick('phonelean'));
+/** Seconds lean, keeping up, before the full resolution is tried again (at least). */
+const LEAN_WAIT = 60;
 /**
  * A phone's frame rate: 60 while the phone keeps up, else an even 30, and 60
  * tried again later. Phones differ a lot (a new iPhone draws a walk in about
@@ -793,9 +802,23 @@ const KEEP = 42;
  * ({@link retry}: a walk is lighter than the overview). The last rate is kept
  * for this phone: the next visit starts with it. It waits while the level can
  * still lower its own resolution (medium: main.ts), as auto's watch does.
+ *
+ * Between the two, a step (December 2026): a phone too slow at 60 first draws
+ * the scene at {@link LEAN} of its held resolution (`lean`, {@link scale}:
+ * main.ts `holdRatio`; 64 % of the pixels, the browser stretching the
+ * canvas) and stays at 60; only if that is too slow too does it go to 30, at
+ * its full resolution. From 30 it tries 60 lean first; lean and keeping up
+ * for {@link wait} s (a minute at least: no see-sawing), it tries the full
+ * resolution again, a try that drops at once doubling the wait as above. A
+ * phone's GPU often waits on its pixels (the haze, the shadows' reads, the
+ * light run on every one), and a frame twice as often matters more than a
+ * slightly softer picture. `phonelean=<0.5‥0.95>` sets the step, `phonelean=0`
+ * leaves it out (60, then 30, as before).
  */
 export class PhoneFrameRate {
   fps: 30 | 60;
+  /** At 60 with the scene drawn at {@link LEAN} of its resolution. */
+  lean = false;
   /** Seconds at 30 before 60 is tried again. */
   wait = 30;
   private time = 0;
@@ -812,6 +835,7 @@ export class PhoneFrameRate {
       /* no storage */
     }
     this.fps = kept === '30' ? 30 : 60;
+    this.lean = kept === 'lean' && LEAN < 1;
   }
 
   /** The watch runs: a phone, no battery saver, no held cap. */
@@ -819,9 +843,16 @@ export class PhoneFrameRate {
     return PHONE && !saver && !FPS_HELD;
   }
 
-  /** Try 60 at the next frame (roaming starts or ends). */
+  /** The share of its held resolution the scene is drawn at now (main.ts `holdRatio`). */
+  get scale(): number {
+    return this.on && this.lean ? LEAN : 1;
+  }
+
+  /** Try 60 at the next frame (roaming starts or ends), or lean, the full resolution once a window keeps up. */
   retry(): void {
-    if (this.on && this.fps === 30) this.age = this.wait;
+    if (!this.on) return;
+    if (this.fps === 30) this.age = this.wait;
+    else if (this.lean) this.age = Math.max(this.age, SETTLE + LEAN_WAIT, this.wait);
   }
 
   /**
@@ -834,7 +865,7 @@ export class PhoneFrameRate {
     this.age += dt;
     if (this.fps === 30) {
       if (this.age < this.wait) return false;
-      this.use(60);
+      this.use(60, LEAN < 1);
       return true;
     }
     // (a fresh try is left alone while the GPU's clock comes up)
@@ -845,19 +876,28 @@ export class PhoneFrameRate {
     const avg = this.time / this.frames;
     this.time = this.frames = 0;
     this.slow = settled && avg > 1 / KEEP ? this.slow + 1 : 0;
-    if (this.slow < 2) return false;
+    if (this.slow < 2) {
+      // (lean and keeping up a while: the full resolution again)
+      if (this.lean && settled && this.slow === 0 && this.age >= Math.max(LEAN_WAIT, this.wait)) {
+        this.use(60, false);
+        return true;
+      }
+      return false;
+    }
     // (a try that dropped as soon as it could: wait longer; one that held a while: soon again)
     this.wait = this.age < SETTLE + 3 * WINDOW ? Math.min(300, this.wait * 2) : 30;
-    this.use(30);
+    if (!this.lean && LEAN < 1) this.use(60, true);
+    else this.use(30, false);
     return true;
   }
 
-  private use(fps: 30 | 60): void {
+  private use(fps: 30 | 60, lean: boolean): void {
     this.fps = fps;
+    this.lean = lean;
     this.time = this.frames = this.slow = this.age = 0;
     setCap(fps);
     try {
-      localStorage.setItem(RATE_KEY, String(fps));
+      localStorage.setItem(RATE_KEY, lean ? 'lean' : String(fps));
     } catch {
       /* this visit only */
     }

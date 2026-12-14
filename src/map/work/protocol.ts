@@ -1,3 +1,4 @@
+import type { PackedMergedGroup } from '../../voxel/mergedFaces';
 import type { PackedVoxelGroup } from '../../voxel/VoxelMesh';
 import type { FieldData } from '../heightfield';
 import type { MapQuality } from '../types';
@@ -37,8 +38,8 @@ export interface LandOut {
 }
 
 export interface TerrainOut {
-  /** The chunks of this share: each one's near and far meshes, packed (null: no blocks). */
-  chunks: { n: number; near: PackedVoxelGroup | null; far: PackedVoxelGroup | null }[];
+  /** The chunks of this share: each one's near and far meshes, packed (null: no blocks), and their joined faces (the low build: terrain/mergeLay.ts). */
+  chunks: { n: number; near: PackedVoxelGroup | null; far: PackedVoxelGroup | null; nearMerged: PackedMergedGroup | null; farMerged: PackedMergedGroup | null }[];
   /** The code lines their blocks' `src` indexes name (dev builds: their stacks). */
   traces: string[];
   /** (`report`) Cells the rocks took (terrain/rocks.ts marks them built on), and what the overview camera sees (terrain/seen.ts). */

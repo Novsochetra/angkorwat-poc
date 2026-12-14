@@ -304,6 +304,115 @@ export function voxelPlainMaterial(base: Material): Material {
   return plain;
 }
 
+const mergeds = new WeakMap<Material, Material>();
+
+/**
+ * The cells of every joined face drawn ({@link voxelMergedMaterial}): one RGBA float texel a cell (its block's colour
+ * and height), {@link MERGED_DATA_WIDTH} to a row, shared by all of them (map/terrain/merged.ts makes it).
+ */
+export const VOX_MERGED_DATA: { value: DataTexture | null } = { value: null };
+/** The joined faces' quads: two RGBA float texels a quad (its grid; its cells across and along, first cell, kind: mergedFaces.ts `head`). */
+export const VOX_MERGED_QUADS: { value: DataTexture | null } = { value: null };
+/** Texels a row of {@link VOX_MERGED_DATA} and {@link VOX_MERGED_QUADS} (texel `i` is at `i & 1023`, `i >> 10`). */
+export const MERGED_DATA_WIDTH = 1024;
+
+/**
+ * The variant of a family's material for joined faces (voxel/mergedFaces.ts: the world map's land on its low build,
+ * map/terrain/merged.ts): a plain mesh of quads, each over a grid of the blocks it stands for, not an instanced box.
+ * `VOX_MERGED` (with `VOX_PLAIN`) draws each quad as it is and works out per pixel which block of its grid it is on,
+ * that block's centre and the pixel's place in it, and reads its colour from {@link VOX_MERGED_DATA}: the speckle,
+ * the snow and the light see what the block showed. Only for families whose plain boxes show nothing more (as
+ * {@link voxelPlainMaterial}; mergedFaces.ts `mergeableFamily`). Made once per material, made again when it is
+ * (`version`), as the other variants.
+ */
+export function voxelMergedMaterial(base: Material): Material {
+  const own = variantBase.get(base) ?? base;
+  let merged = mergeds.get(own);
+  if (!merged) {
+    merged = own.clone();
+    merged.name = `${own.name}:merged`;
+    merged.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) => {
+      own.onBeforeCompile.call(own, shader, renderer);
+      shader.uniforms.uVoxMData = VOX_MERGED_DATA;
+      shader.uniforms.uVoxMQuads = VOX_MERGED_QUADS;
+    };
+    merged.customProgramCacheKey = () => `${own.customProgramCacheKey.call(own)}|merged`;
+    mergeds.set(own, merged);
+    variantBase.set(merged, own);
+  }
+  if (merged.userData.voxMergedOf !== own.version) {
+    merged.userData.voxMergedOf = own.version;
+    merged.defines = { ...(own.defines ?? {}), VOX_PLAIN: '', VOX_MERGED: '' };
+    merged.needsUpdate = true;
+  }
+  return merged;
+}
+
+/** GLSL (vertex, for `beginnormal_vertex`): a joined face's quad (its two texels in {@link VOX_MERGED_QUADS}) and its normal. */
+const MERGED_NORMAL = /* glsl */ `int voxQ = int(voxQuad + 0.5) * 2;
+vec4 voxRect = texelFetch(uVoxMQuads, ivec2(voxQ & 1023, voxQ >> 10), 0);
+vec4 voxCell = texelFetch(uVoxMQuads, ivec2((voxQ & 1023) + 1, voxQ >> 10), 0);
+int voxK = int(voxCell.w + 0.5);
+vec3 objectNormal = vec3(normal);`;
+
+/**
+ * GLSL (vertex, after `begin_vertex`): a joined face drawn as it is, a hair larger (a tenth of a pixel, by its
+ * distance), so no pinhole opens where its edge meets another face's mid-way (their corners are not shared); its
+ * grid on to the pixels.
+ */
+const MERGED_VERTEX = /* glsl */ `{
+  float voxMid = voxRect.x + voxCell.x * voxRect.z * 0.5;
+  vec3 voxOut = voxK == 0 || voxK == 5
+    ? vec3(sign(position.x - voxMid), 0.0, sign(position.z - (voxRect.y + voxCell.y * voxRect.w * 0.5)))
+    : voxK < 3 ? vec3(0.0, sign(position.y - voxRect.w), sign(position.z - voxMid)) : vec3(sign(position.x - voxMid), sign(position.y - voxRect.w), 0.0);
+  transformed += voxOut * (length((modelViewMatrix * vec4(position, 1.0)).xyz) * 1e-4);
+  vVoxW = transformed;
+  vVoxRect = voxRect;
+  vVoxCell = voxCell;
+  // (the face's plane, exact: not interpolated)
+  vVoxPlane = dot(position, abs(normal));
+}`;
+
+/**
+ * GLSL (fragment, declarations): the block under the pixel ({@link voxelMergedMaterial}), as the instanced box gave
+ * it: its centre (`vVoxSeed`), the pixel's place in it (`vVoxP`), its colour (`voxMColor`). The face's axis comes
+ * from the block's own size, so the speckle's cells fall as they did. Kinds as mergedFaces.ts `FaceKind`.
+ */
+const MERGED_FRAGMENT = /* glsl */ `varying vec3 vVoxW;
+flat varying vec4 vVoxRect;
+flat varying vec4 vVoxCell;
+flat varying float vVoxPlane;
+uniform highp sampler2D uVoxMData;
+vec3 vVoxP;
+vec3 vVoxSeed;
+vec3 voxMColor;
+void voxMergedBlock() {
+  int kind = int(vVoxCell.w + 0.5);
+  bool level = kind == 0 || kind == 5;
+  float along = kind == 1 || kind == 2 ? vVoxW.z : vVoxW.x;
+  vec2 cell = level
+    ? clamp(floor((vVoxW.xz - vVoxRect.xy) / vVoxRect.zw), vec2(0.0), vVoxCell.xy - 1.0)
+    : vec2(clamp(floor((along - vVoxRect.x) / vVoxRect.z), 0.0, vVoxCell.x - 1.0), 0.0);
+  int idx = int(vVoxCell.z + 0.5) + int(cell.x) + int(cell.y) * int(vVoxCell.x + 0.5);
+  vec4 d = texelFetch(uVoxMData, ivec2(idx & 1023, idx >> 10), 0);
+  voxMColor = d.rgb;
+  float s = kind == 0 || kind == 1 || kind == 3 ? 1.0 : -1.0;
+  if (level) {
+    vVoxSeed = vec3(vVoxRect.x + (cell.x + 0.5) * vVoxRect.z, vVoxPlane - s * 0.5 * d.w, vVoxRect.y + (cell.y + 0.5) * vVoxRect.w);
+    vVoxP = vec3(vVoxW.x - vVoxSeed.x, s * 0.5 * d.w, vVoxW.z - vVoxSeed.z);
+  } else {
+    float c = vVoxRect.x + (cell.x + 0.5) * vVoxRect.z;
+    float h = 0.5 * vVoxRect.y;
+    if (kind < 3) {
+      vVoxSeed = vec3(vVoxPlane - s * h, vVoxRect.w, c);
+      vVoxP = vec3(s * h, vVoxW.y - vVoxRect.w, vVoxW.z - c);
+    } else {
+      vVoxSeed = vec3(c, vVoxRect.w, vVoxPlane - s * h);
+      vVoxP = vec3(vVoxW.x - c, vVoxW.y - vVoxRect.w, s * h);
+    }
+  }
+}`;
+
 /** The material a variant ({@link voxelRimMaterial}, {@link voxelPlainMaterial}) was made from; itself if it is none. */
 export function voxelVariantBase(m: Material): Material {
   return variantBase.get(m) ?? m;
@@ -691,8 +800,12 @@ ${PLAIN_PARS}
 #if !defined( VOX_RIM ) && !defined( VOX_NO_N )
 varying vec3 vVoxN;
 #endif
+#ifdef VOX_MERGED
+${MERGED_FRAGMENT}
+#else
 varying vec3 vVoxP;
 varying vec3 vVoxSeed;
+#endif
 #ifndef VOX_PLAIN
 flat varying float vVoxOpen;
 #endif
@@ -729,6 +842,10 @@ ${RIM_PARS}
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
+#ifdef VOX_MERGED
+voxMergedBlock();
+diffuseColor.rgb *= voxMColor;
+#endif
 #ifdef VOX_RIM
 // (a plain box: the axis of its face is the one whose half size is negative, its side the position's)
 vec3 voxN = vec3(lessThan(vVoxBox.xyz, vec3(0.0))) * sign(vVoxP);
@@ -875,8 +992,17 @@ ${PLAIN_PARS}
 #if !defined( VOX_RIM ) && !defined( VOX_NO_N )
 varying vec3 vVoxN;
 #endif
+#ifdef VOX_MERGED
+attribute float voxQuad;
+uniform highp sampler2D uVoxMQuads;
+varying vec3 vVoxW;
+flat varying vec4 vVoxRect;
+flat varying vec4 vVoxCell;
+flat varying float vVoxPlane;
+#else
 varying vec3 vVoxP;
 varying vec3 vVoxSeed;
+#endif
 attribute float voxOpen;
 attribute float voxRadius;
 #ifndef VOX_PLAIN
@@ -933,7 +1059,10 @@ vec3 voxFlatNormal(vec3 n, vec3 push, float open) {
     )
     .replace(
       '#include <beginnormal_vertex>',
-      /* glsl */ `#ifdef USE_INSTANCING
+      /* glsl */ `#ifdef VOX_MERGED
+${MERGED_NORMAL}
+#else
+#ifdef USE_INSTANCING
   vec3 voxNS = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
 #else
   vec3 voxNS = vec3(1.0);
@@ -945,6 +1074,7 @@ vec3 voxPushN = voxPushOf(voxOpen, position);
   voxPushN = max(voxPushN, voxMergeOf(voxSurf.w, position));
 #endif
 vec3 objectNormal = voxFlatNormal(vec3(normal), voxPushN, voxOpen) * voxNS;
+#endif
 #ifdef USE_TANGENT
   vec3 objectTangent = vec3(tangent.xyz);
 #endif`,
@@ -952,6 +1082,9 @@ vec3 objectNormal = voxFlatNormal(vec3(normal), voxPushN, voxOpen) * voxNS;
     .replace(
       '#include <begin_vertex>',
       /* glsl */ `#include <begin_vertex>
+#ifdef VOX_MERGED
+${MERGED_VERTEX}
+#else
 {
   // Unit block → real size with a constant bevel radius on every edge.
   #ifdef USE_INSTANCING
@@ -1006,6 +1139,7 @@ vVoxOpen = voxOpen;
   vVoxSeed = instanceMatrix[3].xyz;
 #else
   vVoxSeed = vec3(0.0);
+#endif
 #endif`,
     );
 }

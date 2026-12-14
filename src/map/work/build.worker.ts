@@ -1,4 +1,6 @@
+import { mergedBuffers } from '../../voxel/mergedFaces';
 import { packedBuffers, packVoxelMesh, shownSides, TraceTable } from '../../voxel/VoxelMesh';
+import { mergeLand } from '../terrain/mergeLay';
 import { buildHeightField, fieldData, firstShape, HeightField } from '../heightfield';
 import { layTerrain, shareChunks, terrainMeshOptions } from '../terrain/lay';
 import { makeKits, plantJungle, type Kits } from '../vegetation';
@@ -56,13 +58,19 @@ function run(r: Request): [unknown, ArrayBufferLike[]] {
       const transfer: ArrayBufferLike[] = [];
       const chunks = mine.map((n) => {
         const [near, far] = laid.chunks[n];
-        return {
-          n,
-          near: near.boxes.length ? packVoxelMesh(near, terrainMeshOptions(n, 0, low, laid.ground), traces, steps) : null,
-          far: far.boxes.length ? packVoxelMesh(far, terrainMeshOptions(n, 1, low, laid.ground), traces, steps) : null,
-        };
+        const nearP = near.boxes.length ? packVoxelMesh(near, terrainMeshOptions(n, 0, low, laid.ground), traces, steps) : null;
+        const farP = far.boxes.length ? packVoxelMesh(far, terrainMeshOptions(n, 1, low, laid.ground), traces, steps) : null;
+        // (the low build's joined faces: terrain/merged.ts)
+        const m0 = performance.now();
+        const nearMerged = low && nearP ? mergeLand(nearP, laid.seenAt) : null;
+        const farMerged = low && farP ? mergeLand(farP, laid.seenAt) : null;
+        steps.merge = (steps.merge ?? 0) + performance.now() - m0;
+        return { n, near: nearP, far: farP, nearMerged, farMerged };
       });
-      for (const c of chunks) for (const p of [c.near, c.far]) if (p) packedBuffers(p, transfer);
+      for (const c of chunks) {
+        for (const p of [c.near, c.far]) if (p) packedBuffers(p, transfer);
+        for (const m of [c.nearMerged, c.farMerged]) if (m) mergedBuffers(m, transfer);
+      }
       const out: TerrainOut = { chunks, traces: traceStacks(traces), lay: t1 - t0, pack: performance.now() - t1, steps };
       if (before) {
         const took: number[] = [];

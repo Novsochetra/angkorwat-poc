@@ -63,11 +63,16 @@ export function gpuMemory(scene: Object3D): { meshes: number; textures: number }
   });
   let meshes = inst;
   for (const g of geos) {
+    // (a geometry whose arrays went once uploaded says what it holds there: terrain/merged.ts)
+    if (g.userData.gpuBytes) {
+      meshes += g.userData.gpuBytes;
+      continue;
+    }
     for (const a of Object.values(g.attributes)) {
       const arr = (a as { array?: { byteLength: number }; data?: { array: { byteLength: number } } }).data?.array ?? (a as { array?: { byteLength: number } }).array;
       meshes += arr?.byteLength ?? 0;
     }
-    meshes += g.index?.array.byteLength ?? 0;
+    meshes += g.index?.array?.byteLength ?? 0;
   }
   const isTex = (v: unknown): v is Texture => !!v && typeof v === 'object' && (v as Texture).isTexture === true;
   for (const mt of mats) {
@@ -79,7 +84,7 @@ export function gpuMemory(scene: Object3D): { meshes: number; textures: number }
   for (const t of texs) {
     const img = t.image as { width?: number; height?: number; depth?: number; data?: { byteLength: number } } | null;
     if (!img) continue;
-    const bytes = img.data?.byteLength ?? (img.width ?? 0) * (img.height ?? 0) * (img.depth ?? 1) * 4;
+    const bytes = img.data?.byteLength ?? t.userData.gpuBytes ?? (img.width ?? 0) * (img.height ?? 0) * (img.depth ?? 1) * 4;
     textures += t.generateMipmaps ? bytes * 1.33 : bytes;
   }
   return { meshes: meshes / 2 ** 20, textures: textures / 2 ** 20 };

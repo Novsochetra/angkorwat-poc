@@ -113,7 +113,8 @@ export class ShadowGate {
     const box = new Box3();
     root.traverse((o) => {
       const mesh = o as Mesh & Partial<InstancedMesh>;
-      if (!mesh.isMesh || !(mesh.castShadow || any) || this.gated.has(mesh)) return;
+      // (`noCast`: never casts, e.g. the land's joined faces, terrain/merged.ts: its blocks cast)
+      if (!mesh.isMesh || !(mesh.castShadow || any) || this.gated.has(mesh) || mesh.userData.noCast) return;
       if (mesh.isInstancedMesh) {
         if (!mesh.boundingBox) mesh.computeBoundingBox!();
         box.copy(mesh.boundingBox!);

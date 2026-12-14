@@ -13,6 +13,7 @@
     "playtest": "node scripts/playtest.mjs",
     "padtest": "node scripts/padtest.mjs",
     "kitcheck": "node scripts/kit-check.mjs",
+    "mergecheck": "node scripts/merge-check.mjs",
     "video": "node scripts/video.mjs",
     "wallpaper": "node scripts/wallpaper.mjs",
     "perf": "node scripts/perf.mjs",

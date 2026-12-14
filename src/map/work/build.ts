@@ -1,6 +1,6 @@
 import type { SourceTrace } from '../../feedback/sourceTrace';
 import type { InstancedMesh, Object3D } from 'three';
-import { TraceTable, unpackVoxelMesh, type PackedVoxelGroup } from '../../voxel/VoxelMesh';
+import { TraceTable, unpackVoxelMesh } from '../../voxel/VoxelMesh';
 import { coverBoxes, coverGroups } from '../cull';
 import { buildHeightField, CELL, HeightField } from '../heightfield';
 import { MAP_BOUNDS, PLATEAUS } from '../layout';
@@ -235,10 +235,10 @@ export class BuildWork {
     this.waited('terrain', t0);
     if (replies.some((r) => !r) || !this.size) return null;
     const outs = replies.map((r) => r!.out as TerrainOut);
-    const byChunk = new Map<number, { near: PackedVoxelGroup | null; far: PackedVoxelGroup | null; traces: SourceTrace[] }>();
+    const byChunk = new Map<number, TerrainOut['chunks'][number] & { traces: SourceTrace[] }>();
     for (const o of outs) {
       const traces = tracesFrom(o.traces, this.traceCache);
-      for (const c of o.chunks) byChunk.set(c.n, { near: c.near, far: c.far, traces });
+      for (const c of o.chunks) byChunk.set(c.n, { ...c, traces });
     }
     const report = outs[0];
     if (!report.rocks || !report.seen) return null;
@@ -252,7 +252,7 @@ export class BuildWork {
       mesh: (n, lod) => {
         const c = byChunk.get(n);
         const p = c && (lod === 0 ? c.near : c.far);
-        return p ? { group: unpackVoxelMesh(p, c.traces), blocks: p.blocks } : null;
+        return p ? { group: unpackVoxelMesh(p, c.traces), blocks: p.blocks, merged: lod === 0 ? c.nearMerged : c.farMerged } : null;
       },
       seenAt: (x, z) => {
         const c = field.index(x, z);

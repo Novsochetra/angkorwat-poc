@@ -172,6 +172,12 @@ export function installShortCut(renderer: WebGLRenderer, camera: Camera): void {
         return false;
       }
     }
+    // (the land's joined faces: their box, terrain/merged.ts)
+    const merged = this.userData.voxMerged === true ? this.geometry.boundingBox : null;
+    if (BOX_CUT.on && merged && !frustum.intersectsBox(_wbox.copy(merged).applyMatrix4(this.matrixWorld))) {
+      BOX_CUT.culled++;
+      return false;
+    }
     if (!CUT.on) return true;
     // (three's test has made the sphere if it was missing)
     const b = (this as unknown as InstancedMesh).isInstancedMesh ? (this as unknown as InstancedMesh).boundingSphere : this.geometry.boundingSphere;

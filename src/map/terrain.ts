@@ -1,8 +1,11 @@
 import { Group, Vector3 } from 'three';
-import { buildVoxelMesh } from '../voxel/VoxelMesh';
+import type { PackedMergedGroup } from '../voxel/mergedFaces';
+import { packVoxelMesh, TraceTable, unpackVoxelMesh } from '../voxel/VoxelMesh';
 import { OVERVIEW } from './layout';
 import { layTerrain, TERRAIN_GRID, terrainMeshOptions } from './terrain/lay';
 import { ChunkLods } from './terrain/lod';
+import { MergedLand } from './terrain/merged';
+import { mergeLand } from './terrain/mergeLay';
 import { countSeen, showSeen } from './terrain/seen';
 import type { MapContext, MapPart } from './types';
 
@@ -25,7 +28,9 @@ import type { MapContext, MapPart } from './types';
  *
  * The blocks are laid and packed into the meshes' arrays in the build
  * workers (map/work/, a share of the chunks each; terrain/lay.ts), and here
- * only made into meshes; or all here (`work=0`, or no workers).
+ * only made into meshes; or all here (`work=0`, or no workers). On the low
+ * build the grass and rock blocks' faces are also joined into bigger quads,
+ * drawn in their place (terrain/merged.ts).
  */
 
 const GRID = TERRAIN_GRID;
@@ -38,11 +43,12 @@ const CULL = typeof location === 'undefined' || new URLSearchParams(location.sea
 
 /**
  * The land's meshes made elsewhere (map/work/: the build workers): each
- * chunk's near and far meshes (null: no blocks), and whether the overview
- * camera sees a map point (terrain/seen.ts).
+ * chunk's near and far meshes (null: no blocks) with their joined faces (the
+ * low build: terrain/mergeLay.ts), and whether the overview camera sees a map
+ * point (terrain/seen.ts).
  */
 export interface TerrainMeshes {
-  mesh: (n: number, lod: 0 | 1) => { group: Group; blocks: number } | null;
+  mesh: (n: number, lod: 0 | 1) => { group: Group; blocks: number; merged?: PackedMergedGroup | null } | null;
   seenAt: (x: number, z: number) => boolean;
 }
 
@@ -53,7 +59,12 @@ function meshesHere(ctx: MapContext): TerrainMeshes {
   return {
     mesh: (n, lod) => {
       const b = chunks[n][lod];
-      return b.boxes.length ? { group: buildVoxelMesh(b, terrainMeshOptions(n, lod, low, ground)), blocks: b.boxes.length } : null;
+      if (!b.boxes.length) return null;
+      const traces = new TraceTable();
+      const packed = packVoxelMesh(b, terrainMeshOptions(n, lod, low, ground), traces);
+      // (joined before the meshes are made: they take the packed arrays as they are)
+      const merged = low ? mergeLand(packed, seenAt) : null;
+      return { group: unpackVoxelMesh(packed, traces.list), blocks: b.boxes.length, merged };
     },
     seenAt,
   };
@@ -65,6 +76,7 @@ export function buildTerrain(ctx: MapContext, made?: TerrainMeshes | null): MapP
   let blocks = 0;
   const lowOnly = ctx.quality === 'low';
   const lods = new ChunkLods();
+  const merged = new MergedLand();
   const { mesh, seenAt } = made ?? meshesHere(ctx);
   for (let n = 0; n < GRID.count; n++) {
     const near = mesh(n, 0);
@@ -72,23 +84,29 @@ export function buildTerrain(ctx: MapContext, made?: TerrainMeshes | null): MapP
       blocks += near.blocks;
       if (lowOnly) object.add(near.group);
       else lods.add(object, GRID.box(n), near.group);
+      if (near.merged) merged.add(near.group, near.merged);
     }
     const far = mesh(n, 1);
     if (far) {
       blocks += far.blocks;
       object.add(far.group);
+      if (far.merged) merged.add(far.group, far.merged);
     }
   }
   countSeen(object, seenAt);
+  merged.finish();
+  if (merged.count) console.info(`[map] land: ${merged.stats.faces.toLocaleString('en')} block faces joined into ${merged.stats.quads.toLocaleString('en')} quads`);
   let culled = false;
   return {
     name: 'terrain',
     object,
     blocks,
+    restored: () => merged.lost(),
     update(f) {
       lods.update(f.camera, f.roam !== 'overview');
       // Resting on the overview: only what it sees (a plain twin made later takes its mesh's count).
       const cull = CULL && f.roam === 'overview' && f.camera.position.distanceTo(OVERVIEW_POS) < AT_OVERVIEW;
+      merged.update(cull);
       if (cull === culled) return;
       culled = cull;
       showSeen(object, cull);
